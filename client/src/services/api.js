@@ -1,0 +1,58 @@
+import axios from 'axios';
+
+const TOKEN_KEY = 'nl_token';
+const COMPLEX_KEY = 'nl_complex';
+
+const safe = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
+
+export const session = {
+  getToken: () => safe(() => localStorage.getItem(TOKEN_KEY)),
+  setToken: (t) => safe(() => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY))),
+  /** Complejo seleccionado por el SUPER_ADMIN para operar como tenant. */
+  getComplex: () => safe(() => JSON.parse(localStorage.getItem(COMPLEX_KEY))),
+  setComplex: (c) => safe(() => (c ? localStorage.setItem(COMPLEX_KEY, JSON.stringify(c)) : localStorage.removeItem(COMPLEX_KEY))),
+};
+
+export const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || '/api', timeout: 20000 });
+
+// Request: adjunta JWT y, para SUPER_ADMIN, el tenant seleccionado
+api.interceptors.request.use((config) => {
+  const token = session.getToken();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  const complex = session.getComplex();
+  if (complex?.id) config.headers['X-Complex-Id'] = complex.id;
+  return config;
+});
+
+// Response: normaliza errores y cierra sesión ante 401
+const listeners = new Set();
+export const onApiError = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+
+api.interceptors.response.use(
+  (res) => res,
+  (error) => {
+    // Cancelled request (AbortController): not an error; no toasts or listeners
+    if (axios.isCancel(error)) return Promise.reject(Object.assign(new Error('Solicitud cancelada'), { canceled: true }));
+    const status = error.response?.status;
+    const message = error.response?.data?.error
+      || (error.code === 'ECONNABORTED' ? 'El servidor tardó demasiado en responder' : null)
+      || (!error.response ? 'No hay conexión con el servidor' : 'Error inesperado');
+    const normalized = Object.assign(new Error(message), { status });
+    if (status === 401 && !error.config?.url?.includes('/auth/login')) {
+      session.setToken(null);
+      session.setComplex(null);
+      if (!location.pathname.startsWith('/login')) location.assign('/login?expired=1');
+    }
+    listeners.forEach((fn) => fn(normalized, error.config));
+    return Promise.reject(normalized);
+  },
+);
+
+/** URL del stream SSE de eventos del complejo (EventSource no admite headers). */
+export function eventsStreamUrl() {
+  const base = import.meta.env.VITE_API_URL || '/api';
+  const p = new URLSearchParams({ token: session.getToken() || '' });
+  const complex = session.getComplex();
+  if (complex?.id) p.set('complex_id', complex.id);
+  return `${base}/events/stream?${p}`;
+}

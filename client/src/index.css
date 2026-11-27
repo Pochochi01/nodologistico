@@ -1,0 +1,47 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  color-scheme: dark;
+}
+
+@layer base {
+  body { @apply bg-ink-950 font-sans; }
+  ::selection { @apply bg-brand-400/30 text-white; }
+  :focus-visible { @apply outline-none ring-2 ring-brand-400/70 ring-offset-2 ring-offset-ink-950; }
+  input[type='date']::-webkit-calendar-picker-indicator { filter: invert(0.8); }
+}
+
+@layer components {
+  .card { @apply rounded-2xl border border-white/[0.07] bg-ink-900/80 shadow-[0_1px_0_0_rgba(255,255,255,0.04)_inset]; }
+  .input {
+    @apply w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 py-2.5 text-[15px] text-slate-100 placeholder:text-slate-500
+           transition-[border-color,box-shadow] duration-150 focus:border-brand-400/60 focus:outline-none focus:ring-4 focus:ring-brand-400/10;
+  }
+  .label { @apply mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400; }
+  .btn {
+    @apply inline-flex min-h-[44px] select-none items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold
+           transition-[transform,background-color,opacity] duration-150 ease-out active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn-primary { @apply btn bg-brand-400 text-ink-950 hover:bg-brand-300; }
+  .btn-ghost { @apply btn border border-white/10 bg-white/[0.03] text-slate-200 hover:bg-white/[0.07]; }
+  .btn-danger { @apply btn bg-rose-500/15 text-rose-300 hover:bg-rose-500/25; }
+  .btn-xl { @apply min-h-[64px] rounded-2xl px-6 text-lg; }
+  .table-wrap { @apply overflow-x-auto rounded-2xl border border-white/[0.07]; }
+  .tbl { @apply w-full min-w-[640px] text-left text-sm; }
+  .tbl th { @apply sticky top-0 bg-ink-850 px-4 py-3 text-xs font-medium uppercase tracking-wider text-slate-400; }
+  .tbl td { @apply border-t border-white/[0.05] px-4 py-3 align-middle; }
+  .tbl tbody tr { @apply transition-colors duration-150 hover:bg-white/[0.02]; }
+  .num { @apply font-mono tabular-nums; }
+}
+
+@media print {
+  body { background: #fff !important; }
+  @page { size: A4; margin: 12mm; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+}

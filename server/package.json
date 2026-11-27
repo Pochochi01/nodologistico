@@ -1,0 +1,36 @@
+{
+  "name": "depositos-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js",
+    "db:migrate": "node db/migrate.js",
+    "db:seed": "node db/seed.js",
+    "db:reset": "node db/migrate.js --reset && node db/seed.js",
+    "test:e2e": "node --test --test-concurrency=1 tests/e2e.test.mjs",
+    "test:unit": "node --test tests/search.test.mjs tests/media.test.mjs",
+    "stock:inicial": "node db/scripts/stock-inicial.js",
+    "seed:reingresos": "node db/scripts/seed-reingresos.js",
+    "images:cleanup": "node db/scripts/images-cleanup.js",
+    "bench": "node scripts/bench.mjs",
+    "bench:quick": "node scripts/bench.mjs --skip-data"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "csv-parse": "^7.0.3",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.1",
+    "express-rate-limit": "^7.4.1",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^2.5.0",
+    "mysql2": "^3.11.4",
+    "nodemailer": "^10.6.1",
+    "pdfkit": "^0.15.2",
+    "sharp": "^0.35.5"
+  }
+}
