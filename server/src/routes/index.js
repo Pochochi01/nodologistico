@@ -29,6 +29,7 @@ import * as catalogPublic from '../controllers/catalogPublic.controller.js';
 import * as productImport from '../controllers/productImport.controller.js';
 import * as returns from '../controllers/returns.controller.js';
 import * as posCatalog from '../controllers/posCatalog.controller.js';
+import * as controls from '../controllers/controls.controller.js';
 import { handleUpload } from '../services/media.js';
 
 const { SUPER_ADMIN: SA, ADMIN_COMPLEJO: AC, OPERARIO: OP, CLIENTE: CL } = ROLES;
@@ -192,6 +193,15 @@ t.post('/returns', requirePerm('reingresos.crear'), assigned, ah(returns.create)
 t.get('/return-reasons', requirePerm('reingresos.crear', 'reingresos.ver', 'reingresos.motivos'), ah(returns.listReasons));
 t.post('/return-reasons', requirePerm('reingresos.motivos'), ah(returns.createReason));
 t.put('/return-reasons/:id', requirePerm('reingresos.motivos'), ah(returns.updateReason));
+
+// ---- Control operativo y rendición de puntos de venta (consola del administrador)
+// Rol de ámbito administrador (SUPER_ADMIN / ADMIN_COMPLEJO) + permiso configurable: ver o revisar.
+const ctrlView = [admin, requirePerm('rendiciones.ver', 'rendiciones.revisar')];
+t.get('/controls/overview', ...ctrlView, ah(controls.overview));
+t.get('/controls/points-of-sale/:id', ...ctrlView, ah(controls.detail));
+t.get('/controls/reports/:tipo', ...ctrlView, ah(controls.report));
+t.get('/controls/:id/audit', ...ctrlView, requirePerm('auditoria.ver', 'rendiciones.revisar'), ah(controls.audit));
+t.post('/controls', admin, requirePerm('rendiciones.revisar'), ah(controls.create));
 
 // ---- POS: cajas, ventas, clientes, cuenta corriente, autorizaciones (F3)
 const posView = requirePerm('ventas.ver', 'ventas.crear');

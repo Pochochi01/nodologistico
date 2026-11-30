@@ -19,6 +19,7 @@ const NAV = {
     { to: '/app/transferencias', icon: 'truck', label: 'Transferencias' },
     { to: '/app/reposicion', icon: 'refresh', label: 'Reposición a PV' },
     { to: '/app/puntos-venta', icon: 'building', label: 'Puntos de venta' },
+    { to: '/app/control-operativo', icon: 'check', label: 'Control operativo', perm: 'rendiciones.ver' },
     { to: '/app/stock', icon: 'layers', label: 'Stock y lotes' },
     { to: '/app/recepcion', icon: 'inbox', label: 'Recepción' },
     { to: '/app/movimientos', icon: 'arrow', label: 'Movimientos' },
@@ -61,7 +62,7 @@ const NAV = {
 };
 
 export default function AppLayout() {
-  const { user, logout, activeComplex, selectComplex } = useAuth();
+  const { user, logout, activeComplex, selectComplex, can } = useAuth();
   const [open, setOpen] = useState(false);
   const [pwd, setPwd] = useState(false);
   const loc = useLocation();
@@ -72,7 +73,8 @@ export default function AppLayout() {
   // El SUPER_ADMIN que entró a un complejo ve también el menú de administración del complejo
   const all = isSuper && activeComplex ? [...NAV.SUPER_ADMIN, ...NAV.ADMIN_COMPLEJO] : NAV[user.rol];
   // Funciones habilitadas solo para algunos complejos (p. ej. importación de artículos)
-  const items = all.filter((it) => !it.feature || activeComplex?.[it.feature]);
+  // ...and items that require a permission (e.g. Control operativo: rendiciones.ver)
+  const items = all.filter((it) => (!it.feature || activeComplex?.[it.feature]) && (!it.perm || can(it.perm)));
 
   const sidebar = (
     <div className="flex h-full flex-col">

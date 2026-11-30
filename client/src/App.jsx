@@ -37,6 +37,8 @@ import CatalogAdmin from './pages/admin/CatalogAdmin';
 import ProductImport from './pages/admin/ProductImport';
 import PublicCatalog from './pages/public/PublicCatalog';
 import Magazine from './pages/public/Magazine';
+import OperationalControl from './pages/admin/OperationalControl';
+import PosControlDetail from './pages/admin/PosControlDetail';
 
 /** Guardia de ruta por rol. `needsComplex`: el SUPER_ADMIN debe haber elegido un complejo. */
 function Guard({ roles, needsComplex = false, children }) {
@@ -71,6 +73,7 @@ export default function App() {
           ['logistica', <LogisticsDashboard />], ['reabastecimiento', <LocationTasks />],
           ['pos', <PosTerminal />], ['ventas', <Sales />], ['clientes-pos', <Customers />], ['autorizaciones', <AuthCodes />],
           ['catalogo', <CatalogAdmin />], ['importar-articulos', <ProductImport />],
+          ['control-operativo', <OperationalControl />], ['control-operativo/:id', <PosControlDetail />],
         ].map(([p, el]) => (
           <Route key={p} path={`/app/${p}`} element={<Guard roles={['SUPER_ADMIN', 'ADMIN_COMPLEJO']} needsComplex>{el}</Guard>} />
         ))}

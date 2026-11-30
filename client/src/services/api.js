@@ -30,7 +30,11 @@ export const onApiError = (fn) => { listeners.add(fn); return () => listeners.de
 
 api.interceptors.response.use(
   (res) => res,
-  (error) => {
+  async (error) => {
+    // File downloads (responseType 'blob'): the JSON error body arrives as a Blob
+    if (error.response?.data instanceof Blob && error.response.data.type?.includes('json')) {
+      try { error.response.data = JSON.parse(await error.response.data.text()); } catch { /* keep the generic message */ }
+    }
     // Cancelled request (AbortController): not an error; no toasts or listeners
     if (axios.isCancel(error)) return Promise.reject(Object.assign(new Error('Solicitud cancelada'), { canceled: true }));
     const status = error.response?.status;

@@ -1695,3 +1695,96 @@ test('Nuestros productos (PV): catálogo de asignados con precio, stock, filtros
   assert.equal((await call('GET', `${base}/${nuevo.id}`, 'adm')).s, 404, 'nor for the depot in the PV catalog');
   assert.equal((await call('GET', `/points-of-sale/${pv2}/catalog`, 'adm')).s, 200, 'the depot can see any PV catalog');
 });
+
+// ------------------------------------------------------------ Control operativo y rendición de PV
+
+test('Control operativo: KPIs, diferencias, revisiones append-only, permisos, auditoría y reportes', async () => {
+  const me = (await call('GET', '/auth/me', 'pv1')).j;
+  const posId = me.point_of_sale_id;
+  // Sale in an open register of PV1, then closing with a cash difference (+100)
+  const regs = (await call('GET', '/registers', 'pv1')).j;
+  let reg = regs.find((r) => r.session_id);
+  if (!reg) { reg = regs[0]; assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 0 })).s, 201); }
+  const prod = (await call('GET', `/pos-catalog?register_id=${reg.id}`, 'pv1')).j.find((p) => p.stock > 3);
+  const sale = await call('POST', '/sales', 'pv1', { register_id: reg.id, ocasional: { nombre: 'Control', telefono: '11 5555-0000' },
+    items: [{ product_id: prod.id, cantidad: 2 }], pagos: [{ metodo: 'EFECTIVO', monto: prod.precio * 2 }] });
+  assert.equal(sale.s, 201);
+  const sess = (await call('GET', `/registers/${reg.id}/session`, 'pv1')).j;
+  const dif0 = (await call('GET', `/controls/overview?point_of_sale_id=${posId}`, 'adm')).j.rows[0].diferencia_monto;
+  assert.equal((await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: sess.efectivo_esperado + 100 })).s, 200);
+
+  // Permissions: only the administrator scope with rendiciones.*
+  assert.equal((await call('GET', '/controls/overview', 'pv1')).s, 403);
+  assert.equal((await call('GET', '/controls/overview', 'op')).s, 403);
+  assert.equal((await call('POST', '/controls', 'pv1', { point_of_sale_id: posId, resultado: 'APROBADO' })).s, 403);
+  assert.equal((await call('GET', `/controls/points-of-sale/${posId}`, 'admSur')).s, 404, 'PV of another complex');
+
+  const ov = await call('GET', `/controls/overview?point_of_sale_id=${posId}`, 'adm');
+  assert.equal(ov.s, 200);
+  const row = ov.j.rows[0];
+  assert.ok(row.ventas >= 1 && row.unidades >= 2 && row.importe > 0);
+  assert.ok(Math.abs(row.diferencia_monto - dif0 - 100) < 0.01, 'cash difference detected (+100)');
+  assert.equal(row.semaforo, 'rojo');
+  assert.ok(row.alertas.some((a) => a.tipo === 'DINERO') && row.alertas.some((a) => a.tipo === 'SIN_RENDICION'));
+  assert.equal(row.estado_revision, 'SIN_CONTROL');
+  assert.equal(ov.j.kpis.ventas, row.ventas);
+  assert.equal((await call('GET', `/controls/overview?vendedor_id=999999&point_of_sale_id=${posId}`, 'adm')).j.rows[0].ventas, 0, 'seller filter');
+  assert.equal((await call('GET', '/controls/overview?estado_revision=APROBADO', 'adm')).j.rows.length, 0, 'state filter');
+  assert.equal((await call('GET', '/controls/overview?desde=2026-02-01&hasta=2026-01-01', 'adm')).s, 400);
+
+  // Validations
+  const base = { point_of_sale_id: posId, periodo_desde: ov.j.periodo.desde, periodo_hasta: ov.j.periodo.hasta };
+  assert.equal((await call('POST', '/controls', 'adm', { ...base, resultado: 'OBSERVADO' })).s, 400, 'observed requires comments');
+  assert.equal((await call('POST', '/controls', 'adm', { ...base, resultado: 'X' })).s, 400);
+  assert.equal((await call('POST', '/controls', 'adm', { ...base, resultado: 'APROBADO' })).s, 400, 'approve with differences requires justification');
+  const det = (await call('GET', `/controls/points-of-sale/${posId}`, 'adm')).j;
+  const counted = det.stock.find((s) => s.stock_actual > 2);
+  assert.equal((await call('POST', '/controls', 'adm', { ...base, resultado: 'OBSERVADO', observaciones: 'x', conteo: [{ product_id: 999999, stock_fisico: 1 }] })).s, 400);
+
+  // Observed review with a physical count (-2)
+  const c1 = await call('POST', '/controls', 'adm', { ...base, resultado: 'OBSERVADO', observaciones: 'Faltan 2 unidades y sobran $100',
+    coincide_venta_stock: false, coincide_venta_dinero: false, conteo: [{ product_id: counted.product_id, stock_fisico: counted.stock_actual - 2 }] });
+  assert.equal(c1.s, 201);
+  assert.equal(c1.j.diferencia_stock, -2);
+  assert.ok(c1.j.diferencias_detectadas);
+  // Append-only at the database level
+  await assert.rejects(db.query('UPDATE pos_controls SET resultado = "APROBADO" WHERE id = ?', [c1.j.id]));
+  await assert.rejects(db.query('DELETE FROM pos_controls WHERE id = ?', [c1.j.id]));
+  await assert.rejects(db.query('DELETE FROM pos_control_items WHERE control_id = ?', [c1.j.id]));
+
+  const after1 = (await call('GET', `/controls/overview?point_of_sale_id=${posId}`, 'adm')).j.rows[0];
+  assert.equal(after1.estado_revision, 'OBSERVADO');
+  assert.equal(after1.diferencia_stock, -2);
+
+  // Approval (justified): settles the sales of the period
+  const c2 = await call('POST', '/controls', 'adm', { ...base, resultado: 'APROBADO', observaciones: 'Diferencias justificadas', coincide_sobrante: true });
+  assert.equal(c2.s, 201);
+  const after2 = (await call('GET', `/controls/overview?point_of_sale_id=${posId}`, 'adm')).j.rows[0];
+  assert.equal(after2.estado_revision, 'APROBADO');
+  assert.equal(after2.pendiente_ventas, 0);
+  assert.equal(after2.estado_rendicion, 'AL_DIA');
+  const hist = (await call('GET', `/controls/points-of-sale/${posId}`, 'adm')).j.historial;
+  assert.deepEqual(hist.slice(0, 2).map((h) => h.resultado), ['APROBADO', 'OBSERVADO'], 'history kept, newest first');
+  assert.equal(hist[1].items.length, 1);
+  const aud = (await call('GET', `/controls/${c2.j.id}/audit`, 'adm')).j;
+  assert.equal(aud[0].accion, 'REVISION'); assert.equal(aud[0].estado_anterior, 'OBSERVADO'); assert.equal(aud[0].estado_nuevo, 'APROBADO');
+
+  // Sales tab reuses /sales: seller filter and product/unit columns
+  const sl = (await call('GET', `/sales?point_of_sale_id=${posId}&user_id=${me.id}`, 'adm')).j;
+  assert.ok(sl.length >= 1 && sl.every((s) => 'unidades' in s && 'productos' in s));
+
+  // Reports in the three formats
+  const BOM = String.fromCharCode(0xfeff);
+  for (const tipo of ['rendiciones', 'diferencias-stock', 'diferencias-monetarias', 'pendientes', 'historial']) {
+    for (const [format, magic] of [['pdf', '%PDF'], ['xlsx', 'PK'], ['csv', BOM]]) {
+      const r = await fetch(`${B}/controls/reports/${tipo}?format=${format}&point_of_sale_id=${posId}`, { headers: { Authorization: `Bearer ${tk.adm}` } });
+      assert.equal(r.status, 200, `${tipo}.${format}`);
+      const buf = Buffer.from(await r.arrayBuffer());
+      assert.equal(buf.toString('utf8', 0, Buffer.byteLength(magic)), magic, `${tipo}.${format} signature`);
+    }
+  }
+  const csv = await (await fetch(`${B}/controls/reports/diferencias-stock?format=csv&point_of_sale_id=${posId}`, { headers: { Authorization: `Bearer ${tk.adm}` } })).text();
+  assert.ok(csv.includes(counted.sku) && csv.includes('-2'));
+  assert.equal((await fetch(`${B}/controls/reports/inexistente?format=csv`, { headers: { Authorization: `Bearer ${tk.adm}` } })).status, 404);
+  assert.equal((await fetch(`${B}/controls/reports/historial?format=csv`, { headers: { Authorization: `Bearer ${tk.pv1}` } })).status, 403);
+});

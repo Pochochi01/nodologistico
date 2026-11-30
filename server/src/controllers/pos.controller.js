@@ -130,14 +130,14 @@ export async function create(req, res) {
   res.status(201).json({ ...rest, iva: priced.iva, subtotal: priced.subtotal, impuestos: priced.impuestos });
 }
 
-/** Historial: ?point_of_sale_id ?register_id ?session_id ?desde ?hasta ?q(número/cliente) ?estado */
+/** Historial: ?point_of_sale_id ?register_id ?session_id ?user_id(vendedor) ?desde ?hasta ?q(número/cliente) ?estado */
 export async function list(req, res) {
   const f = posFilter(req);
   const where = ['s.complex_id = ?'];
   const params = [req.complexId, ...f.params];
   if (f.sql) where.push('pos.id = ?');
   const q = req.query;
-  for (const [k, col] of [['point_of_sale_id', 's.point_of_sale_id'], ['register_id', 's.register_id'], ['session_id', 's.session_id'], ['customer_id', 's.customer_id']]) {
+  for (const [k, col] of [['point_of_sale_id', 's.point_of_sale_id'], ['register_id', 's.register_id'], ['session_id', 's.session_id'], ['customer_id', 's.customer_id'], ['user_id', 's.user_id']]) {
     if (q[k]) { where.push(`${col} = ?`); params.push(Number(q[k])); }
   }
   if (q.estado) { where.push('s.estado = ?'); params.push(q.estado); }
@@ -147,7 +147,9 @@ export async function list(req, res) {
   res.json(await query(
     `SELECT s.id, s.numero, s.created_at, s.condicion, s.estado, s.total, s.descuento, s.impuestos,
             c.nombre AS cliente, c.tipo AS tipo_cliente, u.nombre AS usuario, r.nombre AS caja, pos.codigo AS pos_codigo,
-            COALESCE(pg.pagado, 0) AS pagado
+            COALESCE(pg.pagado, 0) AS pagado,
+            (SELECT COUNT(*) FROM sale_items si WHERE si.sale_id = s.id) AS productos,
+            (SELECT COALESCE(SUM(si.cantidad - si.cantidad_anulada), 0) FROM sale_items si WHERE si.sale_id = s.id) AS unidades
        FROM sales s
        JOIN points_of_sale pos ON pos.id = s.point_of_sale_id
        JOIN cash_registers r ON r.id = s.register_id
