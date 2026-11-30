@@ -132,13 +132,13 @@ export default function AppLayout() {
         </aside>
       </div>
 
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-white/[0.06] bg-ink-950/80 px-4 py-3 backdrop-blur lg:hidden">
+      <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-white/[0.06] bg-ink-950/80 px-4 backdrop-blur lg:hidden" style={{ paddingTop: 'env(safe-area-inset-top)', boxSizing: 'content-box' }}>
         <button onClick={() => setOpen(true)} className="-ml-2 rounded-lg p-2.5 text-slate-300 hover:bg-white/5" aria-label="Abrir menú"><Icon name="menu" /></button>
         <Logo className="text-sm" />
         <span className="w-10" />
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-10 lg:py-10">
+      <main className="mx-auto max-w-7xl px-4 py-4 sm:px-6 sm:py-6 lg:px-10 lg:py-10">
         <Outlet />
       </main>
       {pwd && <PasswordModal onClose={() => setPwd(false)} />}

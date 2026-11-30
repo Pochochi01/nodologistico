@@ -1,9 +1,10 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../services/api';
 import { useApi, useLiveEvents } from '../../hooks/useApi';
 import { useAuth } from '../../context/AuthContext';
 import Icon from '../../components/Icon';
 import CustomerPicker from '../../components/CustomerPicker';
+import { QUICK_QTY, keepFocus } from '../../components/InventorySelectionGrid';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHeader, QtyStepper, Spinner, Tabs, useToast } from '../../components/ui';
 import { fmtMoney, fmtNum } from '../../utils/format';
 import { smartFilter } from '../../utils/search';
@@ -163,30 +164,51 @@ function Terminal({ reg, onSold }) {
   const canSubmit = items.length && quote && (quick ? ocasional.nombre && ocasional.telefono : customer)
     && (condicion === 'CONTADO' ? pagado >= total : condicion === 'PARCIAL' ? pagado > 0 && pagado < total : true);
 
+  const byId = useMemo(() => new Map((catalog.data || []).map((p) => [p.id, p])), [catalog.data]);
+  const quoteBy = useMemo(() => new Map((quote?.lines || []).map((l) => [l.product_id, l])), [quote]);
+  const unidades = items.reduce((a, it) => a + it.cantidad, 0);
+  const setQ = (p, v) => setCart((c) => ({ ...c, [p.id]: Math.max(0, Math.min(p.stock, v)) }));
+  const searchRef = useRef(null);
+  const goCheckout = () => { document.activeElement?.blur(); document.getElementById('pos-checkout')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
+    <div className="grid gap-4 lg:grid-cols-[1fr_380px] lg:gap-6">
       <section>
-        <label className="relative mb-4 block">
-          <Icon name="search" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-          <input className="input pl-10 text-base" autoFocus placeholder="Buscar producto o escanear SKU" value={search} onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter') return;
-              const hit = rows.length === 1 ? rows[0] : rows.find((p) => p.sku.toLowerCase() === search.trim().toLowerCase());
-              if (hit && hit.stock > (cart[hit.id] || 0)) { setCart({ ...cart, [hit.id]: (cart[hit.id] || 0) + 1 }); setSearch(''); }
-            }} aria-label="Buscar producto" />
-        </label>
+        {/* Sticky search on phones/tablets (below the app header). Tapping a product keeps the keyboard open. */}
+        <div className="sticky z-10 -mx-4 mb-2 bg-ink-950/95 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:mb-4 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
+          style={{ top: 'calc(3.5rem + env(safe-area-inset-top))' }}>
+          <label className="relative block">
+            <Icon name="search" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input ref={searchRef} className="input pl-10 pr-10 text-base" autoFocus autoComplete="off" enterKeyHint="search" placeholder="Buscar producto o escanear SKU" value={search} onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                const hit = rows.length === 1 ? rows[0] : rows.find((p) => p.sku.toLowerCase() === search.trim().toLowerCase());
+                if (hit && hit.stock > (cart[hit.id] || 0)) { setCart({ ...cart, [hit.id]: (cart[hit.id] || 0) + 1 }); setSearch(''); }
+              }} aria-label="Buscar producto" />
+            {search && (
+              <button type="button" onPointerDown={keepFocus} onClick={() => { setSearch(''); searchRef.current?.focus(); }}
+                className="absolute right-1 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-500 hover:text-white" aria-label="Limpiar búsqueda"><Icon name="x" className="h-4 w-4" /></button>
+            )}
+          </label>
+        </div>
         {catalog.loading && !catalog.data ? <Loading /> : (
-          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <ul className="grid gap-2 sm:grid-cols-2 sm:gap-3 xl:grid-cols-3">
             {rows.map((p) => {
               const q = cart[p.id] || 0;
               return (
-                <li key={p.id} className={`card flex flex-col p-4 ${q ? 'border-brand-400/40' : ''} ${p.stock === 0 ? 'opacity-50' : ''}`}>
-                  <button type="button" disabled={p.stock <= q} onClick={() => setCart({ ...cart, [p.id]: q + 1 })} className="text-left">
-                    <p className="font-medium text-white">{p.nombre_producto}</p>
-                    <p className="num text-xs text-slate-500">{p.sku} · stock {fmtNum(p.stock)} · IVA {Number(p.alicuota_iva)}%</p>
-                    <p className="num mt-2 text-lg font-semibold text-white">{fmtMoney(p.precio)}</p>
+                <li key={p.id} className={`card flex flex-col px-3 py-2 sm:p-4 ${q ? 'border-brand-400/40' : ''} ${p.stock === 0 ? 'opacity-50' : ''}`}>
+                  {/* pointerdown keeps the focus in the search: "search → tap → search next" without closing the keyboard */}
+                  <button type="button" disabled={p.stock <= q} onPointerDown={keepFocus} onClick={() => setCart({ ...cart, [p.id]: q + 1 })}
+                    className="flex min-h-[44px] items-center gap-3 text-left transition-transform duration-100 active:scale-[0.98] sm:block">
+                    <span className="min-w-0 flex-1">
+                      <span className="line-clamp-2 font-medium text-white sm:line-clamp-none">{p.nombre_producto}</span>
+                      <span className="num block text-xs text-slate-500">{p.sku} · stock {fmtNum(p.stock)}<span className="hidden sm:inline"> · IVA {Number(p.alicuota_iva)}%</span></span>
+                    </span>
+                    <span className="num block shrink-0 text-right font-semibold text-white sm:mt-2 sm:text-left sm:text-lg">{fmtMoney(p.precio)}
+                      {q > 0 && <span className="block text-xs font-medium text-brand-300 sm:hidden">× {fmtNum(q)}</span>}
+                    </span>
                   </button>
-                  {q > 0 && <div className="mt-3"><QtyStepper value={q} max={p.stock} onChange={(v) => setCart({ ...cart, [p.id]: v })} label={`Cantidad ${p.nombre_producto}`} /></div>}
+                  {q > 0 && <div className="mt-3 hidden sm:block"><QtyStepper value={q} max={p.stock} onChange={(v) => setCart({ ...cart, [p.id]: v })} label={`Cantidad ${p.nombre_producto}`} /></div>}
                 </li>
               );
             })}
@@ -235,7 +257,7 @@ function Terminal({ reg, onSold }) {
           <ErrorBox error={quoteErr} />
         </div>
 
-        <div className="card space-y-3 p-4">
+        <div id="pos-checkout" className="card scroll-mt-20 space-y-3 p-4">
           <h3 className="font-semibold text-white">Pago</h3>
           <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Condición">
             {CONDICIONES.map((c) => {
@@ -271,6 +293,8 @@ function Terminal({ reg, onSold }) {
         </div>
       </aside>
 
+      <CartDock items={items} byId={byId} quoteBy={quoteBy} unidades={unidades} total={quote?.total} setQ={setQ} onCheckout={goCheckout} />
+
       {ticket && (
         <Modal open onClose={() => setTicket(null)} title={`Venta ${ticket.numero}`}>
           <div className="space-y-3 text-center">
@@ -285,5 +309,67 @@ function Terminal({ reg, onSold }) {
         </Modal>
       )}
     </div>
+  );
+}
+
+/**
+ * Phones / tablets (< lg): cart docked at the bottom of the VISIBLE area (above the keyboard, .dock-bottom).
+ * Lines with their own scroll (independent of the product list), quantities, quick +5/+10, total and "Cobrar".
+ * A spacer of the same height at the end of the page keeps it from covering the last content.
+ */
+function CartDock({ items, byId, quoteBy, unidades, total, setQ, onCheckout }) {
+  const [open, setOpen] = useState(true);
+  const ref = useRef(null);
+  const [h, setH] = useState(0);
+  const has = items.length > 0;
+  useLayoutEffect(() => {
+    if (!has || !ref.current) return undefined;
+    const ro = new ResizeObserver(([e]) => setH(e.target.offsetHeight));
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, [has]);
+  if (!has) return null;
+  return (
+    <>
+      <div className="lg:hidden" style={{ height: h }} aria-hidden="true" />
+      <div ref={ref} className="dock-bottom lg:hidden" role="region" aria-label="Carrito">
+        {open && (
+          <ul className="scroll-area max-h-[calc(var(--vvh)*0.3)] divide-y divide-white/[0.05] px-3">
+            {[...items].reverse().map((it) => {
+              const p = byId.get(it.product_id);
+              if (!p) return null;
+              const l = quoteBy.get(it.product_id);
+              return (
+                <li key={it.product_id} className="flex items-center gap-1.5 py-1.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm text-white">{p.nombre_producto}</p>
+                    <p className="num truncate text-xs text-slate-500">{p.sku} · {fmtMoney(l ? l.total : p.precio * it.cantidad)}</p>
+                  </div>
+                  <button type="button" className="btn-ghost h-9 min-h-0 w-9 shrink-0 p-0" onPointerDown={keepFocus} onClick={() => setQ(p, it.cantidad - 1)} aria-label={`Restar ${p.nombre_producto}`}><Icon name="minus" /></button>
+                  <span className="num w-8 shrink-0 text-center text-sm font-semibold text-white" aria-label={`Cantidad ${p.nombre_producto}`}>{fmtNum(it.cantidad)}</span>
+                  <button type="button" className="btn-ghost h-9 min-h-0 w-9 shrink-0 p-0" disabled={it.cantidad >= p.stock} onPointerDown={keepFocus} onClick={() => setQ(p, it.cantidad + 1)} aria-label={`Sumar ${p.nombre_producto}`}><Icon name="plus" /></button>
+                  {QUICK_QTY.slice(1).map((k) => (
+                    <button key={k} type="button" className="chip-qty hidden h-9 min-[400px]:inline-flex" disabled={it.cantidad >= p.stock} onPointerDown={keepFocus} onClick={() => setQ(p, it.cantidad + k)} aria-label={`Sumar ${k} de ${p.nombre_producto}`}>+{k}</button>
+                  ))}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <div className="flex items-center gap-2 px-3 py-2">
+          <button type="button" onPointerDown={keepFocus} onClick={() => setOpen(!open)} aria-expanded={open}
+            className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-xl text-left">
+            <Icon name="cart" className="h-5 w-5 shrink-0 text-brand-400" />
+            <span className="min-w-0 text-xs leading-tight text-slate-400">
+              <span className="num block text-base font-semibold text-white">{total != null ? fmtMoney(total) : '…'}</span>
+              {fmtNum(items.length)} prod. · {fmtNum(unidades)} u.
+            </span>
+            <Icon name="arrow" className={`ml-auto h-4 w-4 shrink-0 text-slate-500 transition-transform duration-150 ${open ? 'rotate-90' : '-rotate-90'}`} />
+            <span className="sr-only">{open ? 'Ocultar carrito' : 'Ver carrito'}</span>
+          </button>
+          <button type="button" className="btn-primary shrink-0 px-5" onClick={onCheckout}>Cobrar</button>
+        </div>
+      </div>
+    </>
   );
 }

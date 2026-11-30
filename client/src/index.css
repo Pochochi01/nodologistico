@@ -5,6 +5,27 @@
 :root {
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   color-scheme: dark;
+  /* Visible viewport (hooks/useVisualViewport.js): height and keyboard inset. Fallbacks before JS runs. */
+  --vvh: 100dvh;
+  --kb: 0px;
+  --vvt: 0px;
+}
+
+/* Mobile baseline (.claude/skills/mobile-native) */
+html {
+  -webkit-tap-highlight-color: transparent; /* no gray flash on tap: every control has its own :active */
+  -webkit-text-size-adjust: 100%;
+}
+button, a, [role='button'], [role='tab'], [role='option'] {
+  touch-action: manipulation; /* no 300 ms double-tap wait */
+}
+button, [role='tab'], [role='option'] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* iOS zooms into inputs under 16px and does not zoom back out: 16px on touch screens only */
+@media (pointer: coarse) {
+  input, select, textarea, .input { font-size: 16px !important; }
 }
 
 @layer base {
@@ -35,6 +56,27 @@
   .tbl td { @apply border-t border-white/[0.05] px-4 py-3 align-middle; }
   .tbl tbody tr { @apply transition-colors duration-150 hover:bg-white/[0.02]; }
   .num { @apply font-mono tabular-nums; }
+
+  /* --- Operator mode (POS, transfers): continuous loading from a phone --- */
+  /* Inner scroll areas: their own bounce without dragging the page behind them */
+  .scroll-area { @apply overflow-y-auto overscroll-contain; -webkit-overflow-scrolling: touch; }
+  /* Quick quantity chips (+1 / +5 / +10) */
+  .chip-qty {
+    @apply inline-flex h-10 min-w-[44px] items-center justify-center rounded-xl bg-white/[0.06] px-2.5 text-sm font-semibold text-slate-100
+           transition-[transform,background-color] duration-100 ease-out active:scale-[0.94] active:bg-brand-400/25 disabled:opacity-40;
+  }
+  /* Bar pinned to the bottom of the VISIBLE area: above the keyboard on iOS (translate --kb), safe area below */
+  .dock-bottom {
+    @apply fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-ink-900/95 backdrop-blur;
+    transform: translateY(calc(-1 * var(--kb)));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .kb-open .dock-bottom { padding-bottom: 0; }
+}
+
+@layer utilities {
+  .h-vv { height: var(--vvh); }
+  .max-h-vv { max-height: var(--vvh); }
 }
 
 @media print {

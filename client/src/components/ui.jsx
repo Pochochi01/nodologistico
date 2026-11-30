@@ -56,9 +56,9 @@ export function Tabs({ tabs, value, onChange }) {
 
 export function PageHeader({ title, subtitle, actions }) {
   return (
-    <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-4 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">{title}</h1>
+        <h1 className="text-xl font-bold tracking-tight text-white sm:text-3xl">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-slate-400">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -103,8 +103,14 @@ export function ErrorBox({ error }) {
   return <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{error.message || String(error)}</div>;
 }
 
-/** Modal centrado; en móvil se comporta como hoja inferior. */
-export function Modal({ open, onClose, title, children, wide = false }) {
+/**
+ * Modal centrado; en móvil se comporta como hoja inferior acotada al área VISIBLE (--vvh: descuenta el teclado).
+ *  - Cabecera fija, cuerpo con scroll propio (overscroll contenido) y `footer` opcional anclado abajo:
+ *    las acciones principales quedan siempre a la vista, también con el teclado abierto.
+ *  - `subtitle`: contexto que no debe perderse al hacer scroll (p. ej. el destino de una transferencia).
+ *  - `full`: en móvil ocupa toda la altura visible (formularios de carga continua).
+ */
+export function Modal({ open, onClose, title, subtitle, children, footer, wide = false, full = false }) {
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => e.key === 'Escape' && onClose();
@@ -114,14 +120,25 @@ export function Modal({ open, onClose, title, children, wide = false }) {
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label={title}>
+    <div className="fixed inset-x-0 top-0 z-50 flex h-vv items-end justify-center sm:items-center sm:p-6" style={{ transform: 'translateY(var(--vvt))' }}
+      role="dialog" aria-modal="true" aria-label={title}>
       <div className="absolute inset-0 bg-ink-950/70 backdrop-blur-sm animate-[fade-in_200ms_ease-out_both]" onClick={onClose} />
-      <div className={`relative max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl border border-white/10 bg-ink-900 p-6 shadow-2xl animate-scale-in sm:rounded-3xl ${wide ? 'sm:max-w-4xl' : 'sm:max-w-lg'}`}>
-        <div className="mb-5 flex items-center justify-between gap-4">
-          <h2 className="text-lg font-semibold text-white">{title}</h2>
-          <button onClick={onClose} className="-m-2 rounded-lg p-2 text-slate-400 hover:bg-white/5 hover:text-white" aria-label="Cerrar"><Icon name="x" /></button>
+      <div className={`relative flex w-full flex-col overflow-hidden border border-white/10 bg-ink-900 shadow-2xl animate-scale-in sm:max-h-[92dvh] sm:rounded-3xl ${full ? 'h-full rounded-none sm:h-auto' : 'max-h-[calc(var(--vvh)-12px)] rounded-t-3xl'} ${wide ? 'sm:max-w-4xl' : 'sm:max-w-lg'}`}>
+        <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-3 pt-4 sm:px-6 sm:pb-4 sm:pt-6" style={full ? { paddingTop: 'max(1rem, env(safe-area-inset-top))' } : undefined}>
+          <div className="min-w-0">
+            <h2 className="truncate text-base font-semibold text-white sm:text-lg">{title}</h2>
+            {subtitle && <p className="truncate text-xs text-slate-400 sm:text-sm">{subtitle}</p>}
+          </div>
+          <button onClick={onClose} className="-m-2 shrink-0 rounded-lg p-2.5 text-slate-400 hover:bg-white/5 hover:text-white" aria-label="Cerrar"><Icon name="x" /></button>
         </div>
-        {children}
+        <div className="scroll-area min-h-0 flex-1 px-4 pb-5 sm:px-6 sm:pb-6" data-modal-body>
+          {children}
+        </div>
+        {footer && (
+          <div className="shrink-0 border-t border-white/10 bg-ink-900 px-4 py-3 sm:px-6" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -141,7 +158,7 @@ export function ToastProvider({ children }) {
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex flex-col items-center gap-2 px-4 sm:bottom-6 sm:right-6 sm:left-auto sm:items-end" aria-live="polite">
+      <div style={{ transform: 'translateY(calc(-1 * var(--kb)))' }} className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex flex-col items-center gap-2 px-4 sm:bottom-6 sm:right-6 sm:left-auto sm:items-end" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`pointer-events-auto flex max-w-sm items-center gap-3 rounded-2xl border border-white/10 bg-ink-800/95 px-4 py-3 text-sm shadow-2xl backdrop-blur animate-fade-up ${t.tone === 'rose' ? 'text-rose-200' : 'text-slate-100'}`} style={{ animationDuration: '250ms' }}>
             <span className={`h-2 w-2 shrink-0 rounded-full ${t.tone === 'rose' ? 'bg-rose-400' : 'bg-brand-400'}`} />

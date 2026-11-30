@@ -50,10 +50,16 @@ export default function OrderBuilder({ catalog, clienteId, onSubmitted, compact 
   return (
     <div className={`grid gap-6 ${compact ? '' : 'lg:grid-cols-[1fr_340px]'}`}>
       <div>
-        <label className="relative mb-4 block">
-          <Icon name="search" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-          <input className="input pl-10" placeholder="Buscar por nombre o SKU" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Buscar producto" />
-        </label>
+        {/* Sticky search: inside the modal (compact) at the top of its body; on the page below the mobile header */}
+        <div className={compact
+          ? 'sticky top-0 z-10 -mx-4 mb-3 bg-ink-900 px-4 py-2 sm:-mx-6 sm:px-6'
+          : 'sticky z-10 -mx-4 mb-3 bg-ink-950/95 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:mb-4 lg:bg-transparent lg:p-0 lg:backdrop-blur-none'}
+          style={compact ? undefined : { top: 'calc(3.5rem + env(safe-area-inset-top))' }}>
+          <label className="relative block">
+            <Icon name="search" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input className="input pl-10" autoComplete="off" enterKeyHint="search" placeholder="Buscar por nombre o SKU" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Buscar producto" />
+          </label>
+        </div>
         <ul className={`grid gap-3 ${compact ? 'sm:grid-cols-2' : 'sm:grid-cols-2 xl:grid-cols-3'}`}>
           {list.map((p) => {
             const q = qty[p.id] || 0;

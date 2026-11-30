@@ -1,6 +1,8 @@
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{js,jsx}'],
+  // hover: only on devices that can hover (no stuck hover after a tap on phones)
+  future: { hoverOnlyWhenSupported: true },
   theme: {
     extend: {
       fontFamily: {

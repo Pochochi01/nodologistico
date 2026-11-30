@@ -3,10 +3,10 @@ import { api } from '../services/api';
 import { useApi, useLiveEvents } from '../hooks/useApi';
 import { useAuth } from '../context/AuthContext';
 import Icon from './Icon';
-import InventorySelectionGrid from './InventorySelectionGrid';
+import InventorySelectionGrid, { selectionTotals } from './InventorySelectionGrid';
 import OrderCustomerSelector, { EMPTY_CUSTOMER, customerError, toCustomerPayload } from './OrderCustomerSelector';
 import { Badge, ErrorBox, Field, Loading, Modal, Spinner, useToast } from './ui';
-import { DISPONIBILIDAD, fmtDateTime, fmtNum } from '../utils/format';
+import { DISPONIBILIDAD, fmtDateTime, fmtMoney, fmtNum } from '../utils/format';
 
 /**
  * Alta de transferencia (un solo formulario para ambas metodologías):
@@ -51,6 +51,7 @@ export default function TransferForm({ onClose, onCreated, initial }) {
     } : { ...p, stock: pv, stock_pv: pv, hint: niveles ? `Niveles${niveles}` : undefined };
   }), [stock.data, withDepot]);
   const items = useMemo(() => Object.entries(lines).filter(([, q]) => q > 0).map(([id, q]) => ({ product_id: Number(id), cantidad: q })), [lines]);
+  const totals = selectionTotals(products, lines);
   const exceeds = withDepot ? products.filter((p) => lines[p.product_id] > p.max) : [];
 
   /** Fills the grid (capped at the available stock when known). */
@@ -71,9 +72,31 @@ export default function TransferForm({ onClose, onCreated, initial }) {
     } catch (e) { setErr(e); stock.reload(); } finally { setBusy(false); }
   };
 
+  // Summary bar pinned to the bottom of the modal (above the keyboard): count, units, amount and the actions
+  const footer = (
+    <div className="space-y-2">
+      <ErrorBox error={err} />
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1 text-xs leading-tight text-slate-400 sm:text-sm" aria-live="polite">
+          <p><span className="num text-base font-semibold text-white">{fmtNum(totals.productos)}</span> producto{totals.productos === 1 ? '' : 's'} · <span className="num text-white">{fmtNum(totals.unidades)}</span> u.</p>
+          {totals.conPrecio && <p className="num text-slate-300">{fmtMoney(totals.importe)}</p>}
+        </div>
+        {isPv && (
+          <button className="btn-ghost shrink-0 px-3 sm:btn-xl" disabled={!items.length || busy || Boolean(clienteErr)} onClick={() => submit(false)}>
+            <span className="sm:hidden">Borrador</span><span className="hidden sm:inline">Guardar borrador</span>
+          </button>
+        )}
+        <button className="btn-primary shrink-0 sm:btn-xl" disabled={!items.length || busy || exceeds.length > 0 || Boolean(clienteErr)} onClick={() => submit(true)}>
+          {busy ? <Spinner /> : <><span className="sm:hidden">Confirmar</span><span className="hidden sm:inline">{isPv ? 'Confirmar Pedido' : 'Confirmar Reposición'}</span></>}
+        </button>
+      </div>
+    </div>
+  );
+
   return (
-    <Modal open onClose={onClose} title={isPv ? 'Nuevo pedido al depósito' : 'Nueva reposición'} wide>
-      <div className="space-y-4">
+    <Modal open onClose={onClose} title={isPv ? 'Nuevo pedido al depósito' : 'Nueva reposición'} subtitle={destino ? `Destino: ${destino}` : undefined}
+      wide full footer={footer}>
+      <div className="space-y-3 sm:space-y-4">
         {!isPv && (
           <Field label="Punto de venta destino">
             <select className="input" value={posId} onChange={(e) => { setPosId(e.target.value); setLines({}); }}>
@@ -85,15 +108,15 @@ export default function TransferForm({ onClose, onCreated, initial }) {
 
         {posId && (stock.loading && !stock.data ? <Loading /> : (
           <>
-            <div className="flex flex-wrap gap-2">
-              {withDepot && conSugerido > 0 && <button type="button" className="btn-ghost" onClick={fillSuggested}>Usar sugeridos ({conSugerido})</button>}
-              <button type="button" className="btn-ghost" onClick={fillToOptimal}>Completar hasta stock óptimo</button>
-              {withDepot && <button type="button" className="btn-ghost" onClick={() => stock.reload()}><Icon name="refresh" />Actualizar stock</button>}
+            <div className="-mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0 [.kb-open_&]:max-sm:hidden">
+              {withDepot && conSugerido > 0 && <button type="button" className="btn-ghost shrink-0" onClick={fillSuggested}>Usar sugeridos ({conSugerido})</button>}
+              <button type="button" className="btn-ghost shrink-0" onClick={fillToOptimal}>Completar hasta óptimo</button>
+              {withDepot && <button type="button" className="btn-ghost shrink-0" onClick={() => stock.reload()}><Icon name="refresh" />Actualizar</button>}
             </div>
             <InventorySelectionGrid products={products} value={lines} onChange={setLines} destino={destino}
               stockLabel={withDepot ? 'Stock depósito' : 'Stock PV'}
               rowAction={withDepot ? (p) => (
-                <button type="button" className="btn-ghost mr-1 h-9 px-2.5 text-xs" onClick={() => setInfo(p)}>Consultar stock depósito</button>
+                <button type="button" className="btn-ghost mr-1 h-9 min-h-0 px-2.5 text-xs" onClick={() => setInfo(p)}>Consultar stock depósito</button>
               ) : undefined} />
             {isPv && <OrderCustomerSelector value={cliente} onChange={setCliente} />}
             <Field label="Observaciones"><input className="input" value={obs} onChange={(e) => setObs(e.target.value)} maxLength={500} /></Field>
@@ -106,13 +129,6 @@ export default function TransferForm({ onClose, onCreated, initial }) {
             El stock del depósito cambió: {exceeds.map((p) => `${p.nombre_producto} (disponible ${fmtNum(p.max)})`).join(', ')}. Ajustá las cantidades para confirmar.
           </p>
         )}
-        <ErrorBox error={err} />
-        <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-          {isPv && <button className="btn-ghost btn-xl" disabled={!items.length || busy || Boolean(clienteErr)} onClick={() => submit(false)}>Guardar borrador</button>}
-          <button className="btn-primary btn-xl" disabled={!items.length || busy || exceeds.length > 0 || Boolean(clienteErr)} onClick={() => submit(true)}>
-            {busy ? <Spinner /> : `${isPv ? 'Confirmar Pedido' : 'Confirmar Reposición'} · ${items.length} producto${items.length === 1 ? '' : 's'}`}
-          </button>
-        </div>
       </div>
       {info && <DepotStockInfo row={info} onClose={() => setInfo(null)} />}
     </Modal>
