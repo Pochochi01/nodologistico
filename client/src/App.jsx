@@ -42,15 +42,22 @@ import PosControlDetail from './pages/admin/PosControlDetail';
 import SessionControlDetail from './pages/admin/SessionControlDetail';
 import CashExpenses from './pages/pos/CashExpenses';
 
-/** Guardia de ruta por rol. `needsComplex`: el SUPER_ADMIN debe haber elegido un complejo. */
-function Guard({ roles, needsComplex = false, children }) {
-  const { user, loading, activeComplex } = useAuth();
+/**
+ * Route guard. `roles`: user scopes allowed. `module`: key of the menu module (server/src/services/modules.js) that
+ * must be present in the CURRENT /auth/me → what is not in the menu cannot be opened by URL either (the API
+ * enforces the same permissions). `needsComplex`: the SUPER_ADMIN must have selected a complex.
+ */
+function Guard({ roles, module, needsComplex = false, children }) {
+  const { user, loading, activeComplex, hasModule } = useAuth();
   if (loading) return <Loading />;
   if (!user) return <Navigate to="/login" replace />;
   if (!roles.includes(user.rol)) return <Navigate to={homeFor(user)} replace />;
   if (needsComplex && !activeComplex?.id) return <Navigate to="/super" replace />;
+  if (module && !hasModule(module)) return <Navigate to={homeFor(user)} replace />;
   return children;
 }
+
+const ADMIN = ['SUPER_ADMIN', 'ADMIN_COMPLEJO'];
 
 export default function App() {
   const { user, loading } = useAuth();
@@ -63,47 +70,45 @@ export default function App() {
       <Route path="/login" element={!loading && user ? <Navigate to={homeFor(user)} replace /> : <Login />} />
 
       <Route element={<Guard roles={['SUPER_ADMIN', 'ADMIN_COMPLEJO', 'OPERARIO', 'CLIENTE', 'PUNTO_VENTA']}><AppLayout /></Guard>}>
-        <Route path="/super" element={<Guard roles={['SUPER_ADMIN']}><Complexes /></Guard>} />
+        <Route path="/super" element={<Guard roles={['SUPER_ADMIN']} module="complejos"><Complexes /></Guard>} />
 
-        <Route path="/app" element={<Guard roles={['SUPER_ADMIN', 'ADMIN_COMPLEJO']} needsComplex><Dashboard /></Guard>} />
+        <Route path="/app" element={<Guard roles={ADMIN} module="panel" needsComplex><Dashboard /></Guard>} />
         {[
-          ['pedidos', <Orders />], ['stock', <Stock />], ['recepcion', <Reception />], ['productos', <Products />],
-          ['precios', <Pricing />], ['proveedores', <Providers />], ['usuarios', <Users />],
-          ['transferencias', <Transfers />], ['reposicion', <Replenishment />], ['puntos-venta', <PointsOfSale />],
-          ['puntos-venta/:id', <PosStock />], ['puntos-venta/:id/catalogo', <OurProducts />], ['movimientos', <Movements />],
-          ['racks', <Racks />], ['roles', <Roles />], ['configuracion', <LogisticsSettings />],
-          ['logistica', <LogisticsDashboard />], ['reabastecimiento', <LocationTasks />],
-          ['pos', <PosTerminal />], ['ventas', <Sales />], ['clientes-pos', <Customers />], ['autorizaciones', <AuthCodes />],
-          ['catalogo', <CatalogAdmin />], ['importar-articulos', <ProductImport />],
-          ['control-operativo', <OperationalControl />], ['control-operativo/:id', <PosControlDetail />],
-          ['control-operativo/caja/:id', <SessionControlDetail />], ['gastos', <CashExpenses />],
-        ].map(([p, el]) => (
-          <Route key={p} path={`/app/${p}`} element={<Guard roles={['SUPER_ADMIN', 'ADMIN_COMPLEJO']} needsComplex>{el}</Guard>} />
+          // [path, page, module key]
+          ['pedidos', <Orders />, 'pedidos'], ['stock', <Stock />, 'stock'], ['recepcion', <Reception />, 'recepcion'],
+          ['productos', <Products />, 'productos'], ['precios', <Pricing />, 'precios'], ['proveedores', <Providers />, 'proveedores'],
+          ['usuarios', <Users />, 'usuarios'], ['transferencias', <Transfers />, 'transferencias'], ['reposicion', <Replenishment />, 'reposicion'],
+          ['puntos-venta', <PointsOfSale />, 'puntos-venta'], ['puntos-venta/:id', <PosStock />, 'puntos-venta'],
+          ['puntos-venta/:id/catalogo', <OurProducts />, 'puntos-venta'], ['movimientos', <Movements />, 'movimientos'],
+          ['racks', <Racks />, 'racks'], ['roles', <Roles />, 'roles'], ['configuracion', <LogisticsSettings />, 'configuracion'],
+          ['logistica', <LogisticsDashboard />, 'logistica'], ['reabastecimiento', <LocationTasks />, 'reabastecimiento'],
+          ['pos', <PosTerminal />, 'pos'], ['ventas', <Sales />, 'ventas'], ['clientes-pos', <Customers />, 'clientes-pos'],
+          ['autorizaciones', <AuthCodes />, 'autorizaciones'], ['catalogo', <CatalogAdmin />, 'catalogo'],
+          ['importar-articulos', <ProductImport />, 'importar-articulos'],
+          ['control-operativo', <OperationalControl />, 'control-operativo'], ['control-operativo/:id', <PosControlDetail />, 'control-operativo'],
+          ['control-operativo/caja/:id', <SessionControlDetail />, 'control-operativo'], ['gastos', <CashExpenses />, 'gastos'],
+        ].map(([p, el, mod]) => (
+          <Route key={p} path={`/app/${p}`} element={<Guard roles={ADMIN} module={mod} needsComplex>{el}</Guard>} />
         ))}
 
-        <Route path="/picking" element={<Guard roles={['OPERARIO']}><Picking /></Guard>} />
-        <Route path="/picking/recepcion" element={<Guard roles={['OPERARIO']}><Reception /></Guard>} />
-        <Route path="/picking/stock" element={<Guard roles={['OPERARIO']}><Stock /></Guard>} />
-        <Route path="/picking/transferencias" element={<Guard roles={['OPERARIO']}><Transfers /></Guard>} />
-        <Route path="/picking/reposicion" element={<Guard roles={['OPERARIO']}><Replenishment /></Guard>} />
-        <Route path="/picking/racks" element={<Guard roles={['OPERARIO']}><Racks /></Guard>} />
-        <Route path="/picking/reabastecimiento" element={<Guard roles={['OPERARIO']}><LocationTasks /></Guard>} />
-        <Route path="/picking/logistica" element={<Guard roles={['OPERARIO']}><LogisticsDashboard /></Guard>} />
+        {[
+          ['/picking', <Picking />, 'picking'], ['/picking/recepcion', <Reception />, 'recepcion'], ['/picking/stock', <Stock />, 'stock'],
+          ['/picking/transferencias', <Transfers />, 'transferencias'], ['/picking/reposicion', <Replenishment />, 'reposicion'],
+          ['/picking/racks', <Racks />, 'racks'], ['/picking/reabastecimiento', <LocationTasks />, 'reabastecimiento'],
+          ['/picking/logistica', <LogisticsDashboard />, 'logistica'],
+        ].map(([p, el, mod]) => <Route key={p} path={p} element={<Guard roles={['OPERARIO']} module={mod}>{el}</Guard>} />)}
 
-        <Route path="/pv" element={<Guard roles={['PUNTO_VENTA']}><PosDashboard /></Guard>} />
-        <Route path="/pv/pedidos" element={<Guard roles={['PUNTO_VENTA']}><Transfers /></Guard>} />
-        <Route path="/pv/stock" element={<Guard roles={['PUNTO_VENTA']}><PosStock /></Guard>} />
-        <Route path="/pv/nuestros-productos" element={<Guard roles={['PUNTO_VENTA']}><OurProducts /></Guard>} />
+        {[
+          ['/pv', <PosDashboard />, 'panel'], ['/pv/pedidos', <Transfers />, 'pv-pedidos'], ['/pv/stock', <PosStock />, 'pv-stock'],
+          ['/pv/nuestros-productos', <OurProducts />, 'nuestros-productos'], ['/pv/movimientos', <Movements />, 'movimientos'],
+          ['/pv/pos', <PosTerminal />, 'pos'], ['/pv/gastos', <CashExpenses />, 'gastos'], ['/pv/ventas', <Sales />, 'ventas'],
+          ['/pv/clientes', <Customers />, 'clientes-pos'],
+        ].map(([p, el, mod]) => <Route key={p} path={p} element={<Guard roles={['PUNTO_VENTA']} module={mod}>{el}</Guard>} />)}
         {/* Alias de la ruta pedida en el requerimiento */}
         <Route path="/app/pv/nuestros-productos" element={<Navigate to="/pv/nuestros-productos" replace />} />
-        <Route path="/pv/movimientos" element={<Guard roles={['PUNTO_VENTA']}><Movements /></Guard>} />
-        <Route path="/pv/pos" element={<Guard roles={['PUNTO_VENTA']}><PosTerminal /></Guard>} />
-        <Route path="/pv/gastos" element={<Guard roles={['PUNTO_VENTA']}><CashExpenses /></Guard>} />
-        <Route path="/pv/ventas" element={<Guard roles={['PUNTO_VENTA']}><Sales /></Guard>} />
-        <Route path="/pv/clientes" element={<Guard roles={['PUNTO_VENTA']}><Customers /></Guard>} />
 
-        <Route path="/shop" element={<Guard roles={['CLIENTE']}><Shop /></Guard>} />
-        <Route path="/shop/pedidos" element={<Guard roles={['CLIENTE']}><MyOrders /></Guard>} />
+        <Route path="/shop" element={<Guard roles={['CLIENTE']} module="shop"><Shop /></Guard>} />
+        <Route path="/shop/pedidos" element={<Guard roles={['CLIENTE']} module="mis-pedidos"><MyOrders /></Guard>} />
       </Route>
 
       {/* Documentos imprimibles: fuera del layout para una hoja limpia */}

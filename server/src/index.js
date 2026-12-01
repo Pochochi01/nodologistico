@@ -33,7 +33,8 @@ app.use('/uploads', express.static(UPLOAD_ROOT, { maxAge: '30d', immutable: true
 // In production the frontend and the API share the origin (Nginx); CORS only matters for other allowed origins.
 // CLIENT_ORIGIN accepts several, separated by commas.
 const origins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173').split(',').map((o) => o.trim()).filter(Boolean);
-app.use(cors({ origin: origins.length === 1 ? origins[0] : origins }));
+// exposedHeaders: readable by the client when it is on another allowed origin (permissions fingerprint, file names of downloads)
+app.use(cors({ origin: origins.length === 1 ? origins[0] : origins, exposedHeaders: ['X-Perm-Version', 'Content-Disposition'] }));
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/api/health', async (_req, res) => {

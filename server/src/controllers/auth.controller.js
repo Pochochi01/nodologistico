@@ -1,6 +1,7 @@
 import { query, withTransaction } from '../config/db.js';
 import { signToken } from '../middleware/auth.js';
 import { permissionsFor } from '../middleware/permissions.js';
+import { modulesFor, permVersion } from '../services/modules.js';
 import { HttpError, requireFields } from '../utils/http.js';
 import { assertPasswordPolicy, hashPassword, verifyPassword } from '../utils/passwords.js';
 import { audit } from '../services/audit.js';
@@ -39,7 +40,14 @@ export async function me(req, res) {
     [req.user.id],
   );
   if (!user) throw new HttpError(404, 'Usuario no encontrado');
-  res.json({ ...user, role_nombre: user.role_nombre, permisos: await permissionsFor(req.user) });
+  // Always computed from the database at request time: role, permissions and menu modules are never cached on the client
+  // beyond this response (Cache-Control: no-store), nor stored in the JWT.
+  const perms = req.user.permisos; // Set of the current permissions (null = all, SUPER_ADMIN) — attachPermissions
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    ...user, role_nombre: user.role_nombre, permisos: await permissionsFor(req.user),
+    modulos: modulesFor(req.user, perms), permisos_version: permVersion(req.user, perms),
+  });
 }
 
 /** Cambio de la propia contraseña: exige la actual. */

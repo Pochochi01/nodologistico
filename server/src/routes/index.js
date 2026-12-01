@@ -17,7 +17,7 @@ import * as transfers from '../controllers/transfers.controller.js';
 import * as pointsOfSale from '../controllers/pointsOfSale.controller.js';
 import * as replenishment from '../controllers/replenishment.controller.js';
 import * as movements from '../controllers/movements.controller.js';
-import { attachPermissions, requirePerm } from '../middleware/permissions.js';
+import { attachPermissions, requirePerm, requirePermStaff } from '../middleware/permissions.js';
 import { canAccessAssignedProducts as assigned } from '../middleware/productAccess.js';
 import * as locations from '../controllers/locations.controller.js';
 import * as settings from '../controllers/settings.controller.js';
@@ -67,27 +67,27 @@ const staff = authorize(SA, AC, OP);
 t.get('/dashboard', staff, ah(dashboard.complexKpis));
 
 t.get('/users', admin, ah(users.list));
-t.post('/users', admin, ah(users.create));
-t.patch('/users/:id/active', admin, ah(users.setActive));
+t.post('/users', admin, requirePerm('usuarios.gestionar'), ah(users.create));
+t.patch('/users/:id/active', admin, requirePerm('usuarios.gestionar'), ah(users.setActive));
 t.post('/users/:id/password', admin, requirePerm('usuarios.gestionar'), ah(users.resetPassword));
 t.patch('/users/:id/role', admin, requirePerm('usuarios.gestionar', 'roles.gestionar'), ah(users.setRole));
 
 t.get('/providers', staff, ah(providers.list));
-t.post('/providers', admin, ah(providers.create));
-t.put('/providers/:id', admin, ah(providers.update));
-t.delete('/providers/:id', admin, ah(providers.remove));
-t.patch('/providers/:id/status', admin, ah(providers.setStatus));
-t.delete('/providers/:id/permanent', admin, ah(providers.purge));
+t.post('/providers', admin, requirePerm('proveedores.gestionar'), ah(providers.create));
+t.put('/providers/:id', admin, requirePerm('proveedores.gestionar'), ah(providers.update));
+t.delete('/providers/:id', admin, requirePerm('proveedores.gestionar'), ah(providers.remove));
+t.patch('/providers/:id/status', admin, requirePerm('proveedores.gestionar'), ah(providers.setStatus));
+t.delete('/providers/:id/permanent', admin, requirePerm('proveedores.gestionar'), ah(providers.purge));
 
 t.get('/products', staff, ah(products.list));
-t.post('/products', admin, ah(products.create));
-t.put('/products/:id', admin, ah(products.update));
+t.post('/products', admin, requirePerm('productos.gestionar'), ah(products.create));
+t.put('/products/:id', admin, requirePerm('productos.gestionar'), ah(products.update));
 // Advanced product edit: main image + secondaries (limits in .env; physical deletion of the files)
-t.get('/products/:id', admin, ah(products.detail));
-t.post('/products/:id/images', admin, handleUpload, ah(products.uploadImage));
-t.put('/products/:id/images/order', admin, ah(products.reorderImages));
-t.patch('/products/:id/images/:imageId/principal', admin, ah(products.setPrincipalImage));
-t.delete('/products/:id/images/:imageId', admin, ah(products.deleteImage));
+t.get('/products/:id', admin, requirePerm('productos.gestionar'), ah(products.detail));
+t.post('/products/:id/images', admin, requirePerm('productos.gestionar'), handleUpload, ah(products.uploadImage));
+t.put('/products/:id/images/order', admin, requirePerm('productos.gestionar'), ah(products.reorderImages));
+t.patch('/products/:id/images/:imageId/principal', admin, requirePerm('productos.gestionar'), ah(products.setPrincipalImage));
+t.delete('/products/:id/images/:imageId', admin, requirePerm('productos.gestionar'), ah(products.deleteImage));
 // Importación de artículos por CSV: solo complejos habilitados (complexes.importacion_articulos) + permiso productos.importar
 const imp = [admin, requirePerm('productos.importar'), ah(productImport.requireEnabled)];
 t.get('/product-import/config', ...imp, ah(productImport.config));
@@ -95,9 +95,9 @@ t.get('/product-import/history', ...imp, ah(productImport.history));
 t.post('/product-import/preview', ...imp, productImport.upload, ah(productImport.preview));
 t.post('/product-import/confirm', ...imp, productImport.upload, ah(productImport.confirm));
 
-t.get('/inventory/batches', staff, ah(inventory.listBatches));
+t.get('/inventory/batches', staff, requirePerm('stock.ver'), ah(inventory.listBatches));
 t.patch('/inventory/batches/:id', staff, requirePerm('inventario.gestionar'), ah(inventory.updateBatch));
-t.get('/inventory/stock', staff, ah(inventory.listStock));
+t.get('/inventory/stock', staff, requirePerm('stock.ver'), ah(inventory.listStock));
 t.patch('/inventory/stock/:id', staff, requirePerm('inventario.gestionar'), ah(inventory.adjustStock));
 t.post('/inventory/stock/:id/relocate', staff, requirePerm('inventario.gestionar'), ah(inventory.relocateStock));
 t.get('/inventory/receptions', staff, ah(inventory.listReceptions));
@@ -116,7 +116,7 @@ t.get('/location-tasks', staff, ah(locationTasks.list));
 t.post('/location-tasks/generate', requirePerm('reabastecimiento.ejecutar', 'racks.gestionar'), ah(locationTasks.generate));
 t.post('/location-tasks/:id/execute', requirePerm('reabastecimiento.ejecutar'), ah(locationTasks.execute));
 t.post('/location-tasks/:id/cancel', requirePerm('reabastecimiento.ejecutar'), ah(locationTasks.cancel));
-t.get('/dashboard/logistics', staff, ah(dashboard.logisticsKpis));
+t.get('/dashboard/logistics', staff, requirePerm('logistica.ver'), ah(dashboard.logisticsKpis));
 t.put('/settings/logistics', requirePerm('logistica.configurar'), ah(settings.updateLogistics));
 
 // ---- RBAC configurable
@@ -127,31 +127,31 @@ t.put('/roles/:id', requirePerm('roles.gestionar'), ah(roles.update));
 t.delete('/roles/:id', requirePerm('roles.gestionar'), ah(roles.remove));
 
 t.get('/channels', authorize(SA, AC, OP), ah(channels.list));
-t.put('/channels/:id', admin, ah(channels.rename));
-t.get('/volume-discounts', admin, ah(channels.listDiscounts));
-t.post('/volume-discounts', admin, ah(channels.createDiscount));
-t.delete('/volume-discounts/:id', admin, ah(channels.removeDiscount));
+t.put('/channels/:id', admin, requirePerm('precios.gestionar'), ah(channels.rename));
+t.get('/volume-discounts', admin, requirePerm('precios.gestionar'), ah(channels.listDiscounts));
+t.post('/volume-discounts', admin, requirePerm('precios.gestionar'), ah(channels.createDiscount));
+t.delete('/volume-discounts/:id', admin, requirePerm('precios.gestionar'), ah(channels.removeDiscount));
 
-t.get('/price-lists', admin, ah(priceLists.list));
-t.post('/price-lists', admin, ah(priceLists.create));
-t.put('/price-lists/:id', admin, ah(priceLists.update));
-t.get('/price-lists/:id/prices', admin, ah(priceLists.prices));
-t.put('/price-lists/:id/prices', admin, ah(priceLists.upsertPrices));
+t.get('/price-lists', admin, requirePerm('precios.gestionar'), ah(priceLists.list));
+t.post('/price-lists', admin, requirePerm('precios.gestionar'), ah(priceLists.create));
+t.put('/price-lists/:id', admin, requirePerm('precios.gestionar'), ah(priceLists.update));
+t.get('/price-lists/:id/prices', admin, requirePerm('precios.gestionar'), ah(priceLists.prices));
+t.put('/price-lists/:id/prices', admin, requirePerm('precios.gestionar'), ah(priceLists.upsertPrices));
 
 // Pedidos de clientes (canales de venta). PUNTO_VENTA excluido explícitamente.
 const orderRoles = authorize(SA, AC, OP, CL);
-t.get('/catalog', orderRoles, ah(catalog.catalog));
+t.get('/catalog', orderRoles, requirePermStaff('pedidos.ver'), ah(catalog.catalog));
 
 // SSE unificado (pedidos + transferencias), filtrado por rol en el controlador. /orders/stream se mantiene por compatibilidad.
 t.get('/events/stream', orders.stream);
 t.get('/orders/stream', orders.stream);
-t.get('/orders', orderRoles, ah(orders.list));
-t.post('/orders/quote', authorize(SA, AC, CL), ah(orders.quote));
-t.post('/orders', authorize(SA, AC, CL), ah(orders.create));
-t.get('/orders/:id', orderRoles, ah(orders.detail));
-t.post('/orders/:id/advance', staff, ah(orders.advance));
+t.get('/orders', orderRoles, requirePermStaff('pedidos.ver'), ah(orders.list));
+t.post('/orders/quote', authorize(SA, AC, CL), requirePermStaff('pedidos.ver'), ah(orders.quote));
+t.post('/orders', authorize(SA, AC, CL), requirePermStaff('pedidos.ver'), ah(orders.create));
+t.get('/orders/:id', orderRoles, requirePermStaff('pedidos.ver'), ah(orders.detail));
+t.post('/orders/:id/advance', staff, requirePerm('pedidos.ver'), ah(orders.advance));
 t.post('/orders/:id/cancel', staff, requirePerm('pedidos.cancelar'), ah(orders.cancel));
-t.patch('/orders/:id/allocations/:allocId', staff, ah(orders.togglePick));
+t.patch('/orders/:id/allocations/:allocId', staff, requirePerm('pedidos.ver'), ah(orders.togglePick));
 
 // ---- Abastecimiento Depósito ⇄ Puntos de Venta ----
 t.get('/pos/dashboard', requirePerm('transfers.view_own', 'transfers.view_all'), ah(dashboard.posKpis));

@@ -5,66 +5,13 @@ import Logo from './Logo';
 import PasswordModal from './PasswordModal';
 import { useAuth } from '../context/AuthContext';
 
-const NAV = {
-  SUPER_ADMIN: [
-    { to: '/super', icon: 'building', label: 'Complejos', end: true },
-  ],
-  ADMIN_COMPLEJO: [
-    { to: '/app', icon: 'grid', label: 'Panel', end: true },
-    { to: '/app/pos', icon: 'store', label: 'POS' },
-    { to: '/app/gastos', icon: 'tag', label: 'Caja → Gastos', perm: 'gastos.gestionar' },
-    { to: '/app/ventas', icon: 'tag', label: 'Ventas' },
-    { to: '/app/clientes-pos', icon: 'users', label: 'Clientes y cta. cte.' },
-    { to: '/app/catalogo', icon: 'layers', label: 'Catálogo digital' },
-    { to: '/app/pedidos', icon: 'cart', label: 'Pedidos clientes' },
-    { to: '/app/transferencias', icon: 'truck', label: 'Transferencias' },
-    { to: '/app/reposicion', icon: 'refresh', label: 'Reposición a PV' },
-    { to: '/app/puntos-venta', icon: 'building', label: 'Puntos de venta' },
-    { to: '/app/control-operativo', icon: 'check', label: 'Control operativo' },
-    { to: '/app/stock', icon: 'layers', label: 'Stock y lotes' },
-    { to: '/app/recepcion', icon: 'inbox', label: 'Recepción' },
-    { to: '/app/movimientos', icon: 'arrow', label: 'Movimientos' },
-    { to: '/app/racks', icon: 'grid', label: 'Racks' },
-    { to: '/app/logistica', icon: 'layers', label: 'Panel logístico' },
-    { to: '/app/reabastecimiento', icon: 'refresh', label: 'Reabastecer ubicaciones' },
-    { to: '/app/productos', icon: 'box', label: 'Productos' },
-    { to: '/app/importar-articulos', icon: 'inbox', label: 'Importar artículos', feature: 'importacion_articulos' },
-    { to: '/app/precios', icon: 'tag', label: 'Precios y canales' },
-    { to: '/app/proveedores', icon: 'store', label: 'Proveedores' },
-    { to: '/app/usuarios', icon: 'users', label: 'Usuarios' },
-    { to: '/app/roles', icon: 'users', label: 'Roles y permisos' },
-    { to: '/app/configuracion', icon: 'refresh', label: 'Configuración' },
-    { to: '/app/autorizaciones', icon: 'check', label: 'Códigos de autorización' },
-  ],
-  OPERARIO: [
-    { to: '/picking', icon: 'scan', label: 'Picking', end: true },
-    { to: '/picking/transferencias', icon: 'truck', label: 'Transferencias' },
-    { to: '/picking/reposicion', icon: 'refresh', label: 'Reposición a PV' },
-    { to: '/picking/recepcion', icon: 'inbox', label: 'Recepción' },
-    { to: '/picking/stock', icon: 'layers', label: 'Stock' },
-    { to: '/picking/racks', icon: 'grid', label: 'Racks' },
-    { to: '/picking/reabastecimiento', icon: 'refresh', label: 'Reabastecer ubicaciones' },
-    { to: '/picking/logistica', icon: 'layers', label: 'Panel logístico' },
-  ],
-  PUNTO_VENTA: [
-    { to: '/pv', icon: 'grid', label: 'Panel', end: true },
-    { to: '/pv/pos', icon: 'store', label: 'POS' },
-    { to: '/pv/gastos', icon: 'tag', label: 'Caja → Gastos', perm: 'gastos.gestionar' },
-    { to: '/pv/ventas', icon: 'tag', label: 'Ventas' },
-    { to: '/pv/clientes', icon: 'users', label: 'Clientes y cta. cte.' },
-    { to: '/pv/pedidos', icon: 'truck', label: 'Pedidos y recepciones' },
-    { to: '/pv/nuestros-productos', icon: 'cart', label: 'Nuestros productos' },
-    { to: '/pv/stock', icon: 'layers', label: 'Mi stock' },
-    { to: '/pv/movimientos', icon: 'arrow', label: 'Movimientos' },
-  ],
-  CLIENTE: [
-    { to: '/shop', icon: 'store', label: 'Catálogo', end: true },
-    { to: '/shop/pedidos', icon: 'cart', label: 'Mis pedidos' },
-  ],
-};
-
+/**
+ * The menu is built ONLY from the modules returned by /auth/me (server/src/services/modules.js), computed from the
+ * current role and permissions in the database. No hardcoded list: what the server does not return is not shown,
+ * and the route guards (App.jsx) use the same list, so it cannot be opened by URL either.
+ */
 export default function AppLayout() {
-  const { user, logout, activeComplex, selectComplex, can } = useAuth();
+  const { user, logout, activeComplex, selectComplex, modules } = useAuth();
   const [open, setOpen] = useState(false);
   const [pwd, setPwd] = useState(false);
   const loc = useLocation();
@@ -72,11 +19,8 @@ export default function AppLayout() {
   useEffect(() => setOpen(false), [loc.pathname]);
 
   const isSuper = user.rol === 'SUPER_ADMIN';
-  // El SUPER_ADMIN que entró a un complejo ve también el menú de administración del complejo
-  const all = isSuper && activeComplex ? [...NAV.SUPER_ADMIN, ...NAV.ADMIN_COMPLEJO] : NAV[user.rol];
-  // Funciones habilitadas solo para algunos complejos (p. ej. importación de artículos)
-  // ...and items that require a permission (e.g. Control operativo: rendiciones.ver)
-  const items = all.filter((it) => (!it.feature || activeComplex?.[it.feature]) && (!it.perm || can(it.perm)));
+  // Server modules already filtered by the active complex (feature flags; SUPER_ADMIN: complex modules once inside one)
+  const items = modules;
 
   const sidebar = (
     <div className="flex h-full flex-col">
@@ -93,12 +37,12 @@ export default function AppLayout() {
       <nav className="flex-1 space-y-0.5 overflow-y-auto px-3" aria-label="Principal">
         {items.map((it, i) => (
           <NavLink
-            key={it.to}
+            key={it.key}
             to={it.to}
             end={it.end}
             className={({ isActive }) => `flex min-h-[44px] items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors duration-150 ${
               isActive ? 'bg-brand-400/10 text-brand-300' : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
-            } ${isSuper && activeComplex && i === 1 ? 'mt-4' : ''}`}
+            } ${isSuper && it.complejo && !items[i - 1]?.complejo ? 'mt-4' : ''}`}
           >
             <Icon name={it.icon} />{it.label}
           </NavLink>

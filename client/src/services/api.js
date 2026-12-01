@@ -28,8 +28,20 @@ api.interceptors.request.use((config) => {
 const listeners = new Set();
 export const onApiError = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 
+/**
+ * Permissions fingerprint (header X-Perm-Version, see server/src/services/modules.js). Every authenticated response
+ * carries the CURRENT one; AuthContext compares it with the one of its /auth/me and refreshes when they differ.
+ */
+const permListeners = new Set();
+export const onPermVersion = (fn) => { permListeners.add(fn); return () => permListeners.delete(fn); };
+const notifyPerm = (version, reason) => permListeners.forEach((fn) => fn(version, reason));
+
 api.interceptors.response.use(
-  (res) => res,
+  (res) => {
+    const v = res.headers?.['x-perm-version'];
+    if (v) notifyPerm(v, 'header');
+    return res;
+  },
   async (error) => {
     // File downloads (responseType 'blob'): the JSON error body arrives as a Blob
     if (error.response?.data instanceof Blob && error.response.data.type?.includes('json')) {
@@ -42,6 +54,8 @@ api.interceptors.response.use(
       || (error.code === 'ECONNABORTED' ? 'El servidor tardó demasiado en responder' : null)
       || (!error.response ? 'No hay conexión con el servidor' : 'Error inesperado');
     const normalized = Object.assign(new Error(message), { status });
+    // 403: the permissions may have changed (revoked) → let AuthContext revalidate the session
+    if (status === 403) notifyPerm(error.response?.headers?.['x-perm-version'] || null, 'forbidden');
     if (status === 401 && !error.config?.url?.includes('/auth/login')) {
       session.setToken(null);
       session.setComplex(null);

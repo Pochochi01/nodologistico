@@ -1946,3 +1946,72 @@ test('Caja activa: arqueo de la caja abierta A → B → C, sin reutilizar IDs, 
   assert.equal(aud.estado_anterior, 'APROBADO'); assert.equal(aud.estado_nuevo, 'OBSERVADO');
   assert.equal((await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: 0 })).s, 200);
 });
+
+// ------------------------------------------------------------ Permisos vigentes: menú, rutas y API desde la base
+
+test('Permisos dinámicos: el menú y la API reflejan al instante los cambios de rol (sin permisos en el JWT)', async () => {
+  const role = await call('POST', '/roles', 'adm', { nombre: `Rol dinámico ${Date.now()}`, ambito: 'TODOS', permisos: ['stock.ver'] });
+  assert.equal(role.s, 201);
+  const email = `dinamico.${Date.now()}@demo.com`;
+  assert.equal((await call('POST', '/users', 'adm', { nombre: 'Usuario Dinámico', email, password: 'Demo1234!', rol: 'ADMIN_COMPLEJO', role_id: role.j.id })).s, 201);
+  const login = await call('POST', '/auth/login', null, { email, password: 'Demo1234!' });
+  tk.dyn = login.j.token;
+  // The JWT carries identity only: no permissions or modules
+  const payload = JSON.parse(Buffer.from(tk.dyn.split('.')[1], 'base64url').toString());
+  assert.ok(!('permisos' in payload) && !('modulos' in payload) && !('role_id' in payload), 'no static permissions in the token');
+
+  const meRaw = async () => {
+    const r = await fetch(`${B}/auth/me`, { headers: { Authorization: `Bearer ${tk.dyn}` } });
+    return { j: await r.json(), v: r.headers.get('x-perm-version'), cache: r.headers.get('cache-control') };
+  };
+  const keys = (me) => me.j.modulos.map((m) => m.key);
+
+  // Case 1: has the permission → module in the menu, API allowed; fingerprint in the header = the one of /auth/me
+  let me = await meRaw();
+  assert.ok(keys(me).includes('stock'));
+  assert.ok(keys(me).includes('panel') && keys(me).includes('control-operativo'), 'scope modules');
+  assert.ok(!keys(me).includes('productos') && !keys(me).includes('usuarios'));
+  assert.equal(me.v, me.j.permisos_version);
+  assert.equal(me.cache, 'no-store');
+  assert.equal((await call('GET', '/inventory/stock', 'dyn')).s, 200);
+  const v1 = me.j.permisos_version;
+
+  // Case 2: the administrator revokes it → same token, next request already reflects it (menu + API)
+  assert.equal((await call('PUT', `/roles/${role.j.id}`, 'adm', { permisos: [] })).s, 200);
+  const r403 = await fetch(`${B}/inventory/stock`, { headers: { Authorization: `Bearer ${tk.dyn}` } });
+  assert.equal(r403.status, 403, 'case 4: direct API access blocked');
+  assert.notEqual(r403.headers.get('x-perm-version'), v1, 'the fingerprint changed → the client refreshes');
+  me = await meRaw();
+  assert.ok(!keys(me).includes('stock'), 'revoked option no longer in the menu');
+
+  // Case 3: the administrator grants a new permission → it appears (menu + API)
+  assert.equal((await call('POST', '/products', 'dyn', { sku: `DYN${Date.now() % 1e6}`, nombre_producto: 'Dinámico', costo_base: 1 })).s, 403);
+  assert.equal((await call('PUT', `/roles/${role.j.id}`, 'adm', { permisos: ['productos.gestionar'] })).s, 200);
+  me = await meRaw();
+  assert.ok(keys(me).includes('productos'));
+  assert.equal((await call('POST', '/products', 'dyn', { sku: `DYN${Date.now() % 1e6}`, nombre_producto: 'Dinámico', costo_base: 1 })).s, 201);
+
+  // Case 5: refresh (new /auth/me with the same token) → same modules and fingerprint (stable)
+  const again = await meRaw();
+  assert.deepEqual(keys(again), keys(me));
+  assert.equal(again.j.permisos_version, me.j.permisos_version);
+
+  // Role reassigned to the user (users.role_id) and new login: current role always
+  const enc = (await call('GET', '/roles', 'adm')).j.find((r) => r.nombre === 'Encargado Depósito');
+  const uid = (await call('GET', '/users', 'adm')).j.find((u) => u.email === email).id;
+  assert.equal((await call('PATCH', `/users/${uid}/role`, 'adm', { role_id: enc.id })).s, 200);
+  tk.dyn = (await call('POST', '/auth/login', null, { email, password: 'Demo1234!' })).j.token;
+  me = await meRaw();
+  assert.equal(me.j.role_nombre, 'Encargado Depósito');
+  assert.ok(keys(me).includes('recepcion') && keys(me).includes('stock') && !keys(me).includes('usuarios'));
+
+  // Other module protections (writes) and scope limits
+  assert.equal((await call('POST', '/users', 'dyn', { nombre: 'X', email: `x${Date.now()}@demo.com`, password: 'Demo1234!', rol: 'OPERARIO' })).s, 403, 'usuarios.gestionar');
+  assert.equal((await call('GET', '/price-lists', 'dyn')).s, 200, 'Encargado Depósito keeps prices (granted by 018 to DEPOSITO roles)');
+  const pvMe = (await call('GET', '/auth/me', 'pv1')).j;
+  assert.ok(pvMe.modulos.every((m) => m.to.startsWith('/pv')), 'PV only gets PV routes');
+  assert.ok(!pvMe.modulos.some((m) => m.key === 'productos'));
+  // Customers (CLIENTE) keep their orders without staff permissions
+  assert.equal((await call('GET', '/orders', 'cMin')).s, 200);
+  assert.ok((await call('GET', '/auth/me', 'cMin')).j.modulos.map((m) => m.key).join() === 'shop,mis-pedidos');
+});
