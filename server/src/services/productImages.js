@@ -135,7 +135,8 @@ export async function cleanupOrphans(complexId, { dryRun = false, listStoredBase
   const [live] = await pool.query(
     `SELECT i.archivo FROM product_images i JOIN products p ON p.id = i.product_id WHERE p.complex_id = ? AND i.deleted_at IS NULL
      UNION SELECT logo_archivo FROM catalog_settings WHERE complex_id = ? AND logo_archivo IS NOT NULL
-     UNION SELECT archivo FROM catalog_banners WHERE complex_id = ? AND deleted_at IS NULL`, [complexId, complexId, complexId]);
+     UNION SELECT archivo FROM catalog_banners WHERE complex_id = ? AND deleted_at IS NULL
+     UNION SELECT comprobante FROM cash_expenses WHERE complex_id = ? AND comprobante IS NOT NULL`, [complexId, complexId, complexId, complexId]);
   const used = new Set(live.map((r) => r.archivo));
   const stored = await listStoredBases(complexId);
   const orphans = [...stored].filter((b) => !used.has(b));

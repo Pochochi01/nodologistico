@@ -1,5 +1,51 @@
 # Control operativo y rendición de puntos de venta
 
+> **Versión 016 (2026-11-30):** la unidad de control es la **sesión de caja**. Cada caja cerrada se revisa por separado
+> (varias por día se listan y revisan de forma independiente) y sus cifras salen solo de esa sesión: no se arrastran
+> dinero, faltantes, sobrantes, gastos ni diferencias de otras cajas. Se agregan los **gastos de caja**.
+> Acceso: **todos los administradores** (ámbito SUPER_ADMIN / ADMIN_COMPLEJO), sin depender del rol configurable.
+
+## Cifras de una caja (servicio único `server/src/services/cashSession.js`)
+
+| Cifra | Fórmula |
+|---|---|
+| Ventas | Σ total de las ventas de la sesión (anuladas totales excluidas) |
+| Cobrado | Σ pagos de la sesión, todos los medios (ventas + cobranzas − devoluciones) |
+| Gastos | Σ `cash_expenses` de la sesión |
+| **Recaudación esperada** | Cobrado − Gastos (ventas 150.000 − gastos 10.000 = 140.000) |
+| Efectivo esperado en caja | Monto inicial + efectivo cobrado − gastos (es lo que se compara al cerrar) |
+| Recaudación declarada | Efectivo contado − monto inicial + cobros de otros medios |
+| Diferencia | Efectivo contado − efectivo esperado (= declarada − esperada) |
+
+Lo usan el resumen y el cierre de caja (POS), el control operativo, las revisiones (foto al revisar), los reportes y la API.
+`cash_sessions.total_gastos` guarda los gastos al cerrar.
+
+## Gastos de caja (`cash_expenses`, spec "caja_gastos")
+
+- Menú del PV y del administrador: **Caja → Gastos** (permiso `gastos.gestionar`: Administrador General, Supervisor, Encargado PV, Cajero).
+- Solo con la caja abierta: alta, edición y baja. Al cerrar quedan bloqueados (API + triggers `trg_exp_open_*` en la base).
+- Campos: fecha y hora, concepto, importe, observaciones, comprobante (imagen opcional).
+- Comprobante: mismo mecanismo que las imágenes del sistema (`services/media.js`): multer en memoria, `MAX_UPLOAD_SIZE`,
+  validación del formato real, re-codificación con sharp sin EXIF, archivos en `PRODUCT_IMAGE_PATH/<complejo>/c<uuid>.*`.
+  `images:cleanup` los reconoce como en uso.
+- Auditoría: `audit_log` entidad `cash_expense` (CREACION, MODIFICACION, ELIMINACION con valores anterior/nuevo).
+
+Endpoints: `GET/POST /api/registers/:id/expenses` (sesión abierta de la caja), `PUT/DELETE /api/cash-expenses/:id`.
+
+## Control por sesión de caja
+
+- `GET /api/controls/sessions?desde&hasta&point_of_sale_id&register_id&estado` — una fila por sesión (filtro por fecha de apertura).
+- `GET /api/controls/sessions/:id` — cifras, cobros por método, gastos con comprobante, historial de revisiones de esa caja.
+- `POST /api/controls { cash_session_id, resultado, ... }` — revisión de UNA caja cerrada (las abiertas devuelven 409).
+- Estado de la caja = última revisión de esa caja: Pendiente, En revisión, Aprobada, Observada, Rechazada (o Abierta).
+- Las revisiones por período anteriores a la 016 se conservan (`cash_session_id` NULL) y las aprobadas siguen dando por
+  rendidas las cajas cerradas dentro de su período.
+- Nuevo reporte **Cajas** (PDF/Excel/CSV): una fila por sesión.
+
+---
+
+## Versión anterior (015): definiciones que se mantienen
+
 Consola del administrador para supervisar, auditar y aprobar la rendición de cada punto de venta (PV).
 Menú: **Control operativo** (`/app/control-operativo`), visible solo con el permiso `rendiciones.ver`.
 

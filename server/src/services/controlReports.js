@@ -2,29 +2,47 @@ import PDFDocument from 'pdfkit';
 import { HttpError } from '../utils/http.js';
 import { fmtMoneyPlain } from '../utils/money.js';
 import { csvBuffer, xlsxBuffer } from '../utils/xlsx.js';
-import { controlHistory, filterRows, posMetrics } from './controls.js';
+import { controlHistory, filterRows, listSessions, posMetrics } from './controls.js';
 
 /**
  * Exportable reports of the operational control: PDF (pdfkit), Excel (.xlsx) and CSV.
  * The rows come from the same functions as the screens (services/controls.js): figures always match.
  */
-const RES = { APROBADO: 'Aprobado', OBSERVADO: 'Observado', RECHAZADO: 'Rechazado', PENDIENTE_REVISION: 'Pendiente de revisión', SIN_CONTROL: 'Sin control' };
+const RES = { APROBADO: 'Aprobado', OBSERVADO: 'Observado', RECHAZADO: 'Rechazado', PENDIENTE_REVISION: 'Pendiente de revisión', SIN_CONTROL: 'Sin control', PENDIENTE: 'Pendiente', ABIERTA: 'Abierta' };
 const si = (b) => (b ? 'Sí' : 'No');
 
 export const REPORTS = {
   rendiciones: {
     title: 'Rendiciones por período',
     columns: [
-      { key: 'fecha', label: 'Fecha revisión', width: 18 }, { key: 'pv', label: 'Punto de venta', width: 26 }, { key: 'administrador', label: 'Administrador' },
-      { key: 'periodo', label: 'Período', width: 24 }, { key: 'resultado', label: 'Resultado', width: 18 },
+      { key: 'fecha', label: 'Fecha revisión', width: 18 }, { key: 'pv', label: 'Punto de venta', width: 22 }, { key: 'caja', label: 'Caja', width: 26 },
+      { key: 'administrador', label: 'Administrador' }, { key: 'resultado', label: 'Resultado', width: 16 },
       { key: 'ventas', label: 'Ventas', type: 'number', width: 9 }, { key: 'ventas_total', label: 'Importe vendido', type: 'number' },
+      { key: 'gastos', label: 'Gastos', type: 'number' },
       { key: 'esperada', label: 'Recaudación esperada', type: 'number' }, { key: 'informada', label: 'Recaudación informada', type: 'number' },
       { key: 'dif_monto', label: 'Dif. monetaria', type: 'number' }, { key: 'dif_stock', label: 'Dif. stock', type: 'number', width: 10 },
       { key: 'observaciones', label: 'Observaciones', width: 40 },
     ],
-    money: ['ventas_total', 'esperada', 'informada', 'dif_monto'],
+    money: ['ventas_total', 'gastos', 'esperada', 'informada', 'dif_monto'],
     async rows(db, complexId, f) {
       return (await controlHistory(db, complexId, { posId: f.posId, desde: f.desde, hasta: f.hasta })).map(ctrlRow);
+    },
+  },
+  cajas: {
+    title: 'Cajas (una fila por sesión)',
+    columns: [
+      { key: 'caja', label: 'Caja', width: 20 }, { key: 'pv', label: 'Punto de venta', width: 22 }, { key: 'apertura', label: 'Apertura', width: 17 },
+      { key: 'cierre', label: 'Cierre', width: 17 }, { key: 'ventas', label: 'Ventas', type: 'number' }, { key: 'gastos', label: 'Gastos', type: 'number' },
+      { key: 'esperada', label: 'Recaudación esperada', type: 'number' }, { key: 'declarada', label: 'Recaudación declarada', type: 'number' },
+      { key: 'diferencia', label: 'Diferencia', type: 'number' }, { key: 'estado', label: 'Estado', width: 16 }, { key: 'revisor', label: 'Revisor', width: 18 },
+    ],
+    money: ['ventas', 'gastos', 'esperada', 'declarada', 'diferencia'],
+    async rows(db, complexId, f) {
+      return (await listSessions(db, complexId, { desde: f.desde, hasta: f.hasta, posId: f.posId })).map((c) => ({
+        caja: `${c.caja} #${c.id}`, pv: `${c.pos_codigo} · ${c.punto_venta}`, apertura: c.abierta_at, cierre: c.cerrada_at || 'Abierta',
+        ventas: c.ventas_total, gastos: c.gastos_total, esperada: c.recaudacion_esperada, declarada: c.recaudacion_declarada,
+        diferencia: c.diferencia, estado: RES[c.estado] || c.estado, revisor: c.revisor || '',
+      }));
     },
   },
   'diferencias-stock': {
@@ -51,15 +69,11 @@ export const REPORTS = {
     ],
     money: ['esperado', 'informado', 'diferencia'],
     async rows(db, complexId, f) {
-      const posSql = f.posId ? ' AND r.point_of_sale_id = ?' : '';
-      const [cash] = await db.query(
-        `SELECT cs.cerrada_at AS fecha, pos.codigo, pos.nombre, r.nombre AS caja, u.nombre AS usuario, cs.efectivo_esperado, cs.efectivo_declarado,
-                ROUND(cs.efectivo_declarado - cs.efectivo_esperado, 2) AS diferencia
-           FROM cash_sessions cs JOIN cash_registers r ON r.id = cs.register_id JOIN points_of_sale pos ON pos.id = r.point_of_sale_id
-           LEFT JOIN users u ON u.id = cs.cerrada_por
-          WHERE pos.complex_id = ? AND cs.cerrada_at >= ? AND cs.cerrada_at < ? + INTERVAL 1 DAY
-            AND ABS(cs.efectivo_declarado - cs.efectivo_esperado) >= 0.01${posSql}`,
-        [complexId, f.desde, f.hasta, ...(f.posId ? [f.posId] : [])]);
+      // Each closed session on its own (services/cashSession.js: expected already discounts its expenses)
+      const cash = (await listSessions(db, complexId, { desde: f.desde, hasta: f.hasta, posId: f.posId, soloCerradas: true }))
+        .filter((c) => Math.abs(c.diferencia) >= 0.01)
+        .map((c) => ({ fecha: c.cerrada_at, codigo: c.pos_codigo, nombre: c.punto_venta, caja: `${c.caja} #${c.id}`, usuario: c.cerrada_por,
+          efectivo_esperado: c.recaudacion_esperada, efectivo_declarado: c.recaudacion_declarada, diferencia: c.diferencia }));
       const ctrls = (await controlHistory(db, complexId, { posId: f.posId, desde: f.desde, hasta: f.hasta })).filter((c) => Math.abs(c.diferencia_monto) >= 0.01);
       return [
         ...cash.map((c) => ({ fecha: c.fecha, origen: 'Cierre de caja', pv: `${c.codigo} · ${c.nombre}`, detalle: c.caja, usuario: c.usuario,
@@ -87,8 +101,8 @@ export const REPORTS = {
   historial: {
     title: 'Historial de auditorías (revisiones)',
     columns: [
-      { key: 'fecha', label: 'Fecha y hora', width: 18 }, { key: 'pv', label: 'Punto de venta', width: 26 }, { key: 'administrador', label: 'Administrador' },
-      { key: 'resultado', label: 'Estado', width: 18 }, { key: 'checks', label: 'Controles', width: 34 },
+      { key: 'fecha', label: 'Fecha y hora', width: 18 }, { key: 'pv', label: 'Punto de venta', width: 22 }, { key: 'caja', label: 'Caja', width: 24 },
+      { key: 'administrador', label: 'Administrador' }, { key: 'resultado', label: 'Estado', width: 16 }, { key: 'checks', label: 'Controles', width: 34 },
       { key: 'dif_monto', label: 'Dif. monetaria', type: 'number' }, { key: 'dif_stock', label: 'Dif. stock', type: 'number', width: 10 },
       { key: 'observaciones', label: 'Observaciones', width: 40 },
     ],
@@ -103,6 +117,7 @@ export const REPORTS = {
 function ctrlRow(c) {
   return {
     fecha: c.fecha_revision, pv: `${c.pos_codigo} · ${c.punto_venta}`, administrador: c.administrador, periodo: `${c.periodo_desde} a ${c.periodo_hasta}`,
+    caja: c.cash_session_id ? `${c.caja} #${c.cash_session_id}` : `Período ${c.periodo_desde} a ${c.periodo_hasta}`, gastos: c.total_gastos,
     resultado: RES[c.resultado], ventas: c.ventas_cantidad, ventas_total: c.ventas_total, esperada: c.recaudacion_esperada, informada: c.recaudacion_informada,
     dif_monto: c.diferencia_monto, dif_stock: c.diferencia_stock, observaciones: c.observaciones || '',
     checks: `Venta/stock ${si(c.coincide_venta_stock)} · Venta/dinero ${si(c.coincide_venta_dinero)} · Sobrante ${si(c.coincide_sobrante)}${c.diferencias_detectadas ? ' · CON DIFERENCIAS' : ''}`,

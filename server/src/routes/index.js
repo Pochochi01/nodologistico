@@ -30,6 +30,7 @@ import * as productImport from '../controllers/productImport.controller.js';
 import * as returns from '../controllers/returns.controller.js';
 import * as posCatalog from '../controllers/posCatalog.controller.js';
 import * as controls from '../controllers/controls.controller.js';
+import * as expenses from '../controllers/expenses.controller.js';
 import { handleUpload } from '../services/media.js';
 
 const { SUPER_ADMIN: SA, ADMIN_COMPLEJO: AC, OPERARIO: OP, CLIENTE: CL } = ROLES;
@@ -195,13 +196,21 @@ t.post('/return-reasons', requirePerm('reingresos.motivos'), ah(returns.createRe
 t.put('/return-reasons/:id', requirePerm('reingresos.motivos'), ah(returns.updateReason));
 
 // ---- Control operativo y rendición de puntos de venta (consola del administrador)
-// Rol de ámbito administrador (SUPER_ADMIN / ADMIN_COMPLEJO) + permiso configurable: ver o revisar.
-const ctrlView = [admin, requirePerm('rendiciones.ver', 'rendiciones.revisar')];
-t.get('/controls/overview', ...ctrlView, ah(controls.overview));
-t.get('/controls/points-of-sale/:id', ...ctrlView, ah(controls.detail));
-t.get('/controls/reports/:tipo', ...ctrlView, ah(controls.report));
-t.get('/controls/:id/audit', ...ctrlView, requirePerm('auditoria.ver', 'rendiciones.revisar'), ah(controls.audit));
-t.post('/controls', admin, requirePerm('rendiciones.revisar'), ah(controls.create));
+// EVERY administrator (scope SUPER_ADMIN / ADMIN_COMPLEJO) views and reviews, regardless of the configurable role;
+// each review stores the user who made it. Other scopes (PV, operario, cliente): 403.
+t.get('/controls/overview', admin, ah(controls.overview));
+t.get('/controls/sessions', admin, ah(controls.sessions));
+t.get('/controls/sessions/:id', admin, ah(controls.sessionDetail));
+t.get('/controls/points-of-sale/:id', admin, ah(controls.detail));
+t.get('/controls/reports/:tipo', admin, ah(controls.report));
+t.get('/controls/:id/audit', admin, ah(controls.audit));
+t.post('/controls', admin, ah(controls.create));
+
+// ---- Caja → Gastos (operating expenses of the OPEN cash session; locked once closed)
+t.get('/registers/:id/expenses', requirePerm('gastos.gestionar', 'ventas.ver'), ah(expenses.list));
+t.post('/registers/:id/expenses', requirePerm('gastos.gestionar'), handleUpload, ah(expenses.create));
+t.put('/cash-expenses/:id', requirePerm('gastos.gestionar'), handleUpload, ah(expenses.update));
+t.delete('/cash-expenses/:id', requirePerm('gastos.gestionar'), ah(expenses.remove));
 
 // ---- POS: cajas, ventas, clientes, cuenta corriente, autorizaciones (F3)
 const posView = requirePerm('ventas.ver', 'ventas.crear');

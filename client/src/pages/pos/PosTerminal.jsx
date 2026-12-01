@@ -90,6 +90,7 @@ function CloseButton({ reg, onDone }) {
                   <Fragment key={`${p.metodo}-${p.concepto}`}><dt className="text-slate-400">{p.metodo.toLowerCase()} · {p.concepto.toLowerCase()}</dt>
                     <dd className="num text-right text-white">{fmtMoney(p.monto)}</dd></Fragment>
                 ))}
+                {s.gastos?.total > 0 && (<><dt className="text-slate-400">Gastos de caja ({fmtNum(s.gastos.cantidad)})</dt><dd className="num text-right text-rose-300">− {fmtMoney(s.gastos.total)}</dd></>)}
                 <dt className="font-semibold text-white">Efectivo esperado</dt><dd className="num text-right text-lg font-semibold text-brand-300">{fmtMoney(s.efectivo_esperado)}</dd>
               </dl>
               {result ? (

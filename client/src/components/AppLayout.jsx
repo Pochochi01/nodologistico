@@ -12,6 +12,7 @@ const NAV = {
   ADMIN_COMPLEJO: [
     { to: '/app', icon: 'grid', label: 'Panel', end: true },
     { to: '/app/pos', icon: 'store', label: 'POS' },
+    { to: '/app/gastos', icon: 'tag', label: 'Caja → Gastos', perm: 'gastos.gestionar' },
     { to: '/app/ventas', icon: 'tag', label: 'Ventas' },
     { to: '/app/clientes-pos', icon: 'users', label: 'Clientes y cta. cte.' },
     { to: '/app/catalogo', icon: 'layers', label: 'Catálogo digital' },
@@ -19,7 +20,7 @@ const NAV = {
     { to: '/app/transferencias', icon: 'truck', label: 'Transferencias' },
     { to: '/app/reposicion', icon: 'refresh', label: 'Reposición a PV' },
     { to: '/app/puntos-venta', icon: 'building', label: 'Puntos de venta' },
-    { to: '/app/control-operativo', icon: 'check', label: 'Control operativo', perm: 'rendiciones.ver' },
+    { to: '/app/control-operativo', icon: 'check', label: 'Control operativo' },
     { to: '/app/stock', icon: 'layers', label: 'Stock y lotes' },
     { to: '/app/recepcion', icon: 'inbox', label: 'Recepción' },
     { to: '/app/movimientos', icon: 'arrow', label: 'Movimientos' },
@@ -48,6 +49,7 @@ const NAV = {
   PUNTO_VENTA: [
     { to: '/pv', icon: 'grid', label: 'Panel', end: true },
     { to: '/pv/pos', icon: 'store', label: 'POS' },
+    { to: '/pv/gastos', icon: 'tag', label: 'Caja → Gastos', perm: 'gastos.gestionar' },
     { to: '/pv/ventas', icon: 'tag', label: 'Ventas' },
     { to: '/pv/clientes', icon: 'users', label: 'Clientes y cta. cte.' },
     { to: '/pv/pedidos', icon: 'truck', label: 'Pedidos y recepciones' },

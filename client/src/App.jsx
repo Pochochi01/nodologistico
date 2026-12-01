@@ -39,6 +39,8 @@ import PublicCatalog from './pages/public/PublicCatalog';
 import Magazine from './pages/public/Magazine';
 import OperationalControl from './pages/admin/OperationalControl';
 import PosControlDetail from './pages/admin/PosControlDetail';
+import SessionControlDetail from './pages/admin/SessionControlDetail';
+import CashExpenses from './pages/pos/CashExpenses';
 
 /** Guardia de ruta por rol. `needsComplex`: el SUPER_ADMIN debe haber elegido un complejo. */
 function Guard({ roles, needsComplex = false, children }) {
@@ -74,6 +76,7 @@ export default function App() {
           ['pos', <PosTerminal />], ['ventas', <Sales />], ['clientes-pos', <Customers />], ['autorizaciones', <AuthCodes />],
           ['catalogo', <CatalogAdmin />], ['importar-articulos', <ProductImport />],
           ['control-operativo', <OperationalControl />], ['control-operativo/:id', <PosControlDetail />],
+          ['control-operativo/caja/:id', <SessionControlDetail />], ['gastos', <CashExpenses />],
         ].map(([p, el]) => (
           <Route key={p} path={`/app/${p}`} element={<Guard roles={['SUPER_ADMIN', 'ADMIN_COMPLEJO']} needsComplex>{el}</Guard>} />
         ))}
@@ -95,6 +98,7 @@ export default function App() {
         <Route path="/app/pv/nuestros-productos" element={<Navigate to="/pv/nuestros-productos" replace />} />
         <Route path="/pv/movimientos" element={<Guard roles={['PUNTO_VENTA']}><Movements /></Guard>} />
         <Route path="/pv/pos" element={<Guard roles={['PUNTO_VENTA']}><PosTerminal /></Guard>} />
+        <Route path="/pv/gastos" element={<Guard roles={['PUNTO_VENTA']}><CashExpenses /></Guard>} />
         <Route path="/pv/ventas" element={<Guard roles={['PUNTO_VENTA']}><Sales /></Guard>} />
         <Route path="/pv/clientes" element={<Guard roles={['PUNTO_VENTA']}><Customers /></Guard>} />
 

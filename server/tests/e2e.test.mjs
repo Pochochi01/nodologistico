@@ -1696,95 +1696,198 @@ test('Nuestros productos (PV): catálogo de asignados con precio, stock, filtros
   assert.equal((await call('GET', `/points-of-sale/${pv2}/catalog`, 'adm')).s, 200, 'the depot can see any PV catalog');
 });
 
-// ------------------------------------------------------------ Control operativo y rendición de PV
+// ------------------------------------------------------------ Gastos de caja + Control operativo por sesión de caja
 
-test('Control operativo: KPIs, diferencias, revisiones append-only, permisos, auditoría y reportes', async () => {
+const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+/** multipart (receipt optional) */
+async function sendExpense(method, path, who, fields, file) {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(fields)) fd.append(k, String(v));
+  if (file) fd.append('imagen', new Blob([file], { type: 'image/png' }), 'ticket.png');
+  const r = await fetch(B + path, { method, headers: { Authorization: `Bearer ${tk[who]}` }, body: fd });
+  return { s: r.status, j: await r.json().catch(() => null) };
+}
+
+test('Gastos de caja: alta con comprobante, edición/baja solo con caja abierta, descuento del efectivo esperado y bloqueo al cerrar', async () => {
+  const regs = (await call('GET', '/registers', 'pv1')).j;
+  const reg = regs[0];
+  if (reg.session_id) {
+    const s0 = (await call('GET', `/registers/${reg.id}/session`, 'pv1')).j;
+    assert.equal((await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: Math.max(0, s0.efectivo_esperado) })).s, 200);
+  }
+  // Without an open session: nothing to list, cannot register
+  assert.equal((await call('GET', `/registers/${reg.id}/expenses`, 'pv1')).j.session, null);
+  assert.equal((await sendExpense('POST', `/registers/${reg.id}/expenses`, 'pv1', { concepto: 'X', monto: 10 })).s, 409);
+
+  assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 1000 })).s, 201);
+  // Validations and permissions
+  assert.equal((await sendExpense('POST', `/registers/${reg.id}/expenses`, 'pv1', { concepto: 'Flete', monto: 0 })).s, 400);
+  assert.equal((await sendExpense('POST', `/registers/${reg.id}/expenses`, 'pv1', { concepto: '  ', monto: 10 })).s, 400);
+  assert.equal((await sendExpense('POST', `/registers/${reg.id}/expenses`, 'pv1', { concepto: 'Flete', monto: 10, fecha: 'ayer' })).s, 400);
+  assert.equal((await sendExpense('POST', `/registers/${reg.id}/expenses`, 'pv1', { concepto: 'Flete', monto: 10 }, Buffer.from('<?php'))).s, 400, 'receipt must be a real image');
+  assert.equal((await sendExpense('POST', `/registers/${reg.id}/expenses`, 'op', { concepto: 'Flete', monto: 10 })).s, 403);
+  assert.equal((await sendExpense('POST', `/registers/${reg.id}/expenses`, 'pvSur', { concepto: 'Flete', monto: 10 })).s, 404, 'register of another PV/complex');
+
+  const g1 = await sendExpense('POST', `/registers/${reg.id}/expenses`, 'pv1', { concepto: 'Flete', monto: '150,50', observaciones: 'Remis' }, PNG_1PX);
+  assert.equal(g1.s, 201, JSON.stringify(g1.j));
+  const g2 = await call('POST', `/registers/${reg.id}/expenses`, 'pv1', { concepto: 'Limpieza', monto: 49.5 });
+  assert.equal(g2.s, 201);
+  let list = (await call('GET', `/registers/${reg.id}/expenses`, 'pv1')).j;
+  assert.equal(list.gastos.length, 2);
+  assert.equal(list.total, 200);
+  const withReceipt = list.gastos.find((g) => g.id === g1.j.id);
+  assert.match(withReceipt.comprobante_url.url, /\/c[0-9a-f]{32}\.webp$/);
+  assert.equal((await fetch(`${B.replace('/api', '')}${withReceipt.comprobante_url.thumb}`)).status, 200, 'receipt visible');
+
+  // Expected cash discounts the expenses (single service)
+  let sum = (await call('GET', `/registers/${reg.id}/session`, 'pv1')).j;
+  assert.equal(sum.gastos.total, 200);
+  assert.equal(sum.efectivo_esperado, 800);
+
+  // Edit (amount + new receipt replaces the old one) and delete while open
+  const edit = await sendExpense('PUT', `/cash-expenses/${g1.j.id}`, 'pv1', { monto: 100 }, PNG_1PX);
+  assert.equal(edit.s, 200);
+  list = (await call('GET', `/registers/${reg.id}/expenses`, 'pv1')).j;
+  const edited = list.gastos.find((g) => g.id === g1.j.id);
+  assert.equal(Number(edited.monto), 100);
+  assert.notEqual(edited.comprobante, withReceipt.comprobante);
+  assert.equal((await fetch(`${B.replace('/api', '')}${withReceipt.comprobante_url.url}`)).status, 404, 'old receipt deleted from disk');
+  assert.equal((await call('DELETE', `/cash-expenses/${g2.j.id}`, 'pv1')).s, 200);
+  assert.equal((await call('DELETE', `/cash-expenses/${g2.j.id}`, 'pvSur')).s, 404);
+  sum = (await call('GET', `/registers/${reg.id}/session`, 'pv1')).j;
+  assert.equal(sum.efectivo_esperado, 900);
+  const aud = await one("SELECT COUNT(*) n FROM audit_log WHERE entidad = 'cash_expense' AND entidad_id IN (?, ?)", [g1.j.id, g2.j.id]);
+  assert.ok(aud.n >= 4, 'create x2, update, delete audited');
+
+  // Closing stores the expenses; afterwards they are locked (API + database)
+  const cl = await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: 900 });
+  assert.equal(cl.s, 200);
+  assert.equal(cl.j.diferencia, 0);
+  const closed = await one('SELECT total_gastos, efectivo_esperado FROM cash_sessions WHERE id = ?', [sum.id]);
+  assert.equal(Number(closed.total_gastos), 100); assert.equal(Number(closed.efectivo_esperado), 900);
+  assert.equal((await sendExpense('PUT', `/cash-expenses/${g1.j.id}`, 'pv1', { monto: 1 })).s, 409);
+  assert.equal((await call('DELETE', `/cash-expenses/${g1.j.id}`, 'pv1')).s, 409);
+  await assert.rejects(db.query('UPDATE cash_expenses SET monto = 1 WHERE id = ?', [g1.j.id]));
+  await assert.rejects(db.query('DELETE FROM cash_expenses WHERE id = ?', [g1.j.id]));
+  assert.equal((await call('GET', `/registers/${reg.id}/expenses`, 'pv1')).j.gastos.length, 0, 'the new screen only shows the open session');
+
+  // images:cleanup must keep receipts (they are referenced by cash_expenses)
+  const { cleanupOrphans } = await import('../src/services/productImages.js');
+  const { listStoredBases } = await import('../src/services/media.js');
+  const { pool } = await import('../src/config/db.js');
+  const cx = (await call('GET', '/auth/me', 'pv1')).j.complex_id;
+  await cleanupOrphans(cx, { listStoredBases });
+  await pool.end();
+  assert.equal((await fetch(`${B.replace('/api', '')}${edited.comprobante_url.url}`)).status, 200, 'receipt survives images:cleanup');
+});
+
+test('Control operativo por caja: 3 sesiones el mismo día independientes, sin arrastre, revisión por sesión, todos los administradores', async () => {
   const me = (await call('GET', '/auth/me', 'pv1')).j;
   const posId = me.point_of_sale_id;
-  // Sale in an open register of PV1, then closing with a cash difference (+100)
-  const regs = (await call('GET', '/registers', 'pv1')).j;
-  let reg = regs.find((r) => r.session_id);
-  if (!reg) { reg = regs[0]; assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 0 })).s, 201); }
-  const prod = (await call('GET', `/pos-catalog?register_id=${reg.id}`, 'pv1')).j.find((p) => p.stock > 3);
-  const sale = await call('POST', '/sales', 'pv1', { register_id: reg.id, ocasional: { nombre: 'Control', telefono: '11 5555-0000' },
-    items: [{ product_id: prod.id, cantidad: 2 }], pagos: [{ metodo: 'EFECTIVO', monto: prod.precio * 2 }] });
-  assert.equal(sale.s, 201);
-  const sess = (await call('GET', `/registers/${reg.id}/session`, 'pv1')).j;
-  const dif0 = (await call('GET', `/controls/overview?point_of_sale_id=${posId}`, 'adm')).j.rows[0].diferencia_monto;
-  assert.equal((await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: sess.efectivo_esperado + 100 })).s, 200);
+  const reg = (await call('GET', '/registers', 'pv1')).j.find((r) => !r.session_id) || (await call('GET', '/registers', 'pv1')).j[0];
+  const prod = async () => (await call('GET', `/pos-catalog?register_id=${reg.id}`, 'pv1')).j.find((p) => p.stock > 3);
+  // Three cycles on the same day, each with its own sale, expense and closing difference
+  const plan = [{ gasto: 100, delta: 0 }, { gasto: 0, delta: -30 }, { gasto: 50, delta: 20 }];
+  const ids = [];
+  for (const step of plan) {
+    assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 500 })).s, 201);
+    const p = await prod();
+    assert.equal((await call('POST', '/sales', 'pv1', { register_id: reg.id, ocasional: { nombre: 'Caja', telefono: '11 5555-0101' },
+      items: [{ product_id: p.id, cantidad: 1 }], pagos: [{ metodo: 'EFECTIVO', monto: p.precio }] })).s, 201);
+    if (step.gasto) assert.equal((await call('POST', `/registers/${reg.id}/expenses`, 'pv1', { concepto: 'Gasto', monto: step.gasto })).s, 201);
+    const s = (await call('GET', `/registers/${reg.id}/session`, 'pv1')).j;
+    assert.equal(s.efectivo_esperado, Math.round((500 + p.precio - step.gasto) * 100) / 100);
+    assert.equal((await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: s.efectivo_esperado + step.delta })).s, 200);
+    ids.push({ id: s.id, ...step, precio: p.precio });
+  }
 
-  // Permissions: only the administrator scope with rendiciones.*
-  assert.equal((await call('GET', '/controls/overview', 'pv1')).s, 403);
-  assert.equal((await call('GET', '/controls/overview', 'op')).s, 403);
-  assert.equal((await call('POST', '/controls', 'pv1', { point_of_sale_id: posId, resultado: 'APROBADO' })).s, 403);
-  assert.equal((await call('GET', `/controls/points-of-sale/${posId}`, 'admSur')).s, 404, 'PV of another complex');
+  // Access: every administrator, whatever the configurable role; never PV / operario
+  const role = await call('POST', '/roles', 'adm', { nombre: `Admin sin permisos ${Date.now()}`, ambito: 'TODOS', permisos: [] });
+  assert.equal(role.s, 201);
+  const email = `admin2.${Date.now()}@demo.com`;
+  assert.equal((await call('POST', '/users', 'adm', { nombre: 'Segundo Admin', email, password: 'Demo1234!', rol: 'ADMIN_COMPLEJO', role_id: role.j.id })).s, 201);
+  tk.adm2 = (await call('POST', '/auth/login', null, { email, password: 'Demo1234!' })).j.token;
+  assert.equal((await call('GET', '/controls/sessions', 'pv1')).s, 403);
+  assert.equal((await call('GET', '/controls/sessions', 'op')).s, 403);
+  assert.equal((await call('POST', '/controls', 'pv1', { cash_session_id: ids[0].id, resultado: 'APROBADO' })).s, 403);
 
-  const ov = await call('GET', `/controls/overview?point_of_sale_id=${posId}`, 'adm');
-  assert.equal(ov.s, 200);
-  const row = ov.j.rows[0];
-  assert.ok(row.ventas >= 1 && row.unidades >= 2 && row.importe > 0);
-  assert.ok(Math.abs(row.diferencia_monto - dif0 - 100) < 0.01, 'cash difference detected (+100)');
-  assert.equal(row.semaforo, 'rojo');
-  assert.ok(row.alertas.some((a) => a.tipo === 'DINERO') && row.alertas.some((a) => a.tipo === 'SIN_RENDICION'));
-  assert.equal(row.estado_revision, 'SIN_CONTROL');
-  assert.equal(ov.j.kpis.ventas, row.ventas);
-  assert.equal((await call('GET', `/controls/overview?vendedor_id=999999&point_of_sale_id=${posId}`, 'adm')).j.rows[0].ventas, 0, 'seller filter');
-  assert.equal((await call('GET', '/controls/overview?estado_revision=APROBADO', 'adm')).j.rows.length, 0, 'state filter');
-  assert.equal((await call('GET', '/controls/overview?desde=2026-02-01&hasta=2026-01-01', 'adm')).s, 400);
+  // One row per session, each with ONLY its own figures (no carry-over)
+  const list = (await call('GET', `/controls/sessions?point_of_sale_id=${posId}&register_id=${reg.id}`, 'adm2'));
+  assert.equal(list.s, 200);
+  for (const it of ids) {
+    const row = list.j.rows.find((r) => r.id === it.id);
+    assert.ok(row, `session ${it.id} listed on its own`);
+    assert.equal(row.ventas_total, it.precio);
+    assert.equal(row.gastos_total, it.gasto);
+    assert.equal(row.recaudacion_esperada, Math.round((it.precio - it.gasto) * 100) / 100, 'ventas − gastos');
+    assert.equal(row.diferencia, it.delta, 'difference of this session only');
+    assert.equal(row.estado, 'PENDIENTE');
+  }
+  assert.equal(list.j.rows.filter((r) => ids.some((i) => i.id === r.id)).length, 3, 'never grouped by day');
 
-  // Validations
-  const base = { point_of_sale_id: posId, periodo_desde: ov.j.periodo.desde, periodo_hasta: ov.j.periodo.hasta };
-  assert.equal((await call('POST', '/controls', 'adm', { ...base, resultado: 'OBSERVADO' })).s, 400, 'observed requires comments');
-  assert.equal((await call('POST', '/controls', 'adm', { ...base, resultado: 'X' })).s, 400);
-  assert.equal((await call('POST', '/controls', 'adm', { ...base, resultado: 'APROBADO' })).s, 400, 'approve with differences requires justification');
-  const det = (await call('GET', `/controls/points-of-sale/${posId}`, 'adm')).j;
+  // Reviews: validation, open session not reviewable, independent states
+  assert.equal((await call('POST', '/controls', 'adm', { point_of_sale_id: posId, resultado: 'APROBADO' })).s, 400, 'a review needs the cash session');
+  assert.equal((await call('POST', '/controls', 'adm', { cash_session_id: ids[1].id, resultado: 'OBSERVADO' })).s, 400, 'observed requires comments');
+  assert.equal((await call('POST', '/controls', 'adm', { cash_session_id: ids[1].id, resultado: 'APROBADO' })).s, 400, 'difference: approval needs justification');
+  assert.equal((await call('POST', '/controls', 'admSur', { cash_session_id: ids[0].id, resultado: 'APROBADO' })).s, 404, 'other complex');
+  assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 0 })).s, 201);
+  const openId = (await call('GET', `/registers/${reg.id}/session`, 'pv1')).j.id;
+  assert.equal((await call('POST', '/controls', 'adm', { cash_session_id: openId, resultado: 'APROBADO' })).s, 409, 'open session');
+  assert.equal((await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: 0 })).s, 200);
+
+  const r1 = await call('POST', '/controls', 'adm', { cash_session_id: ids[0].id, resultado: 'APROBADO', coincide_venta_dinero: true });
+  assert.equal(r1.s, 201, JSON.stringify(r1.j));
+  assert.equal(r1.j.diferencia_monto, 0);
+  const r2 = await call('POST', '/controls', 'adm2', { cash_session_id: ids[1].id, resultado: 'OBSERVADO', observaciones: 'Faltan $30' });
+  assert.equal(r2.s, 201);
+  assert.equal(r2.j.diferencia_monto, -30);
+  const after = (await call('GET', `/controls/sessions?register_id=${reg.id}`, 'adm')).j.rows;
+  const st = (id) => after.find((r) => r.id === id);
+  assert.equal(st(ids[0].id).estado, 'APROBADO');
+  assert.equal(st(ids[1].id).estado, 'OBSERVADO');
+  assert.equal(st(ids[1].id).revisor, 'Segundo Admin', 'traceability of the reviewer');
+  assert.equal(st(ids[2].id).estado, 'PENDIENTE');
+  assert.equal(st(ids[2].id).diferencia, 20);
+  // Filters by state and the snapshot of the review = only that session
+  assert.ok((await call('GET', `/controls/sessions?estado=OBSERVADO&register_id=${reg.id}`, 'adm')).j.rows.every((r) => r.estado === 'OBSERVADO'));
+  const ctrl = await one('SELECT * FROM pos_controls WHERE id = ?', [r2.j.id]);
+  assert.equal(ctrl.cash_session_id, ids[1].id);
+  assert.equal(Number(ctrl.total_gastos), 0);
+  assert.equal(Number(ctrl.ventas_total), ids[1].precio);
+  await assert.rejects(db.query('UPDATE pos_controls SET resultado = "APROBADO" WHERE id = ?', [r2.j.id]), 'reviews stay append-only');
+
+  // Session detail: own expenses (with receipts), payments and history of THIS session
+  const det = (await call('GET', `/controls/sessions/${ids[0].id}`, 'adm2')).j;
+  assert.equal(det.sesion.id, ids[0].id);
+  assert.equal(det.gastos.length, 1);
+  assert.ok(det.historial.every((h) => h.cash_session_id === ids[0].id));
+  assert.equal((await call('GET', `/controls/sessions/${ids[0].id}`, 'admSur')).s, 404);
+  const aud = (await call('GET', `/controls/${r2.j.id}/audit`, 'adm')).j;
+  assert.equal(aud[0].estado_anterior, 'PENDIENTE'); assert.equal(aud[0].usuario, 'Segundo Admin');
+
+  // PV dashboard: closed sessions not reviewed are alerted; the expenses appear in the KPIs
+  const ov = (await call('GET', `/controls/overview?point_of_sale_id=${posId}`, 'adm2')).j;
+  assert.ok(ov.kpis.gastos >= 150);
+  assert.ok(ov.rows[0].cajas_sin_revisar >= 1 && ov.rows[0].alertas.some((a) => a.tipo === 'CAJAS_SIN_REVISAR'));
+  // Physical count still possible in a session review
   const counted = det.stock.find((s) => s.stock_actual > 2);
-  assert.equal((await call('POST', '/controls', 'adm', { ...base, resultado: 'OBSERVADO', observaciones: 'x', conteo: [{ product_id: 999999, stock_fisico: 1 }] })).s, 400);
+  const r3 = await call('POST', '/controls', 'adm', { cash_session_id: ids[2].id, resultado: 'OBSERVADO', observaciones: 'Conteo',
+    conteo: [{ product_id: counted.product_id, stock_fisico: counted.stock_actual - 1 }] });
+  assert.equal(r3.s, 201); assert.equal(r3.j.diferencia_stock, -1);
 
-  // Observed review with a physical count (-2)
-  const c1 = await call('POST', '/controls', 'adm', { ...base, resultado: 'OBSERVADO', observaciones: 'Faltan 2 unidades y sobran $100',
-    coincide_venta_stock: false, coincide_venta_dinero: false, conteo: [{ product_id: counted.product_id, stock_fisico: counted.stock_actual - 2 }] });
-  assert.equal(c1.s, 201);
-  assert.equal(c1.j.diferencia_stock, -2);
-  assert.ok(c1.j.diferencias_detectadas);
-  // Append-only at the database level
-  await assert.rejects(db.query('UPDATE pos_controls SET resultado = "APROBADO" WHERE id = ?', [c1.j.id]));
-  await assert.rejects(db.query('DELETE FROM pos_controls WHERE id = ?', [c1.j.id]));
-  await assert.rejects(db.query('DELETE FROM pos_control_items WHERE control_id = ?', [c1.j.id]));
-
-  const after1 = (await call('GET', `/controls/overview?point_of_sale_id=${posId}`, 'adm')).j.rows[0];
-  assert.equal(after1.estado_revision, 'OBSERVADO');
-  assert.equal(after1.diferencia_stock, -2);
-
-  // Approval (justified): settles the sales of the period
-  const c2 = await call('POST', '/controls', 'adm', { ...base, resultado: 'APROBADO', observaciones: 'Diferencias justificadas', coincide_sobrante: true });
-  assert.equal(c2.s, 201);
-  const after2 = (await call('GET', `/controls/overview?point_of_sale_id=${posId}`, 'adm')).j.rows[0];
-  assert.equal(after2.estado_revision, 'APROBADO');
-  assert.equal(after2.pendiente_ventas, 0);
-  assert.equal(after2.estado_rendicion, 'AL_DIA');
-  const hist = (await call('GET', `/controls/points-of-sale/${posId}`, 'adm')).j.historial;
-  assert.deepEqual(hist.slice(0, 2).map((h) => h.resultado), ['APROBADO', 'OBSERVADO'], 'history kept, newest first');
-  assert.equal(hist[1].items.length, 1);
-  const aud = (await call('GET', `/controls/${c2.j.id}/audit`, 'adm')).j;
-  assert.equal(aud[0].accion, 'REVISION'); assert.equal(aud[0].estado_anterior, 'OBSERVADO'); assert.equal(aud[0].estado_nuevo, 'APROBADO');
-
-  // Sales tab reuses /sales: seller filter and product/unit columns
-  const sl = (await call('GET', `/sales?point_of_sale_id=${posId}&user_id=${me.id}`, 'adm')).j;
-  assert.ok(sl.length >= 1 && sl.every((s) => 'unidades' in s && 'productos' in s));
-
-  // Reports in the three formats
+  // Reports (all formats) — including the new one-row-per-session report
   const BOM = String.fromCharCode(0xfeff);
-  for (const tipo of ['rendiciones', 'diferencias-stock', 'diferencias-monetarias', 'pendientes', 'historial']) {
+  for (const tipo of ['cajas', 'rendiciones', 'diferencias-stock', 'diferencias-monetarias', 'pendientes', 'historial']) {
     for (const [format, magic] of [['pdf', '%PDF'], ['xlsx', 'PK'], ['csv', BOM]]) {
-      const r = await fetch(`${B}/controls/reports/${tipo}?format=${format}&point_of_sale_id=${posId}`, { headers: { Authorization: `Bearer ${tk.adm}` } });
+      const r = await fetch(`${B}/controls/reports/${tipo}?format=${format}&point_of_sale_id=${posId}`, { headers: { Authorization: `Bearer ${tk.adm2}` } });
       assert.equal(r.status, 200, `${tipo}.${format}`);
       const buf = Buffer.from(await r.arrayBuffer());
       assert.equal(buf.toString('utf8', 0, Buffer.byteLength(magic)), magic, `${tipo}.${format} signature`);
     }
   }
-  const csv = await (await fetch(`${B}/controls/reports/diferencias-stock?format=csv&point_of_sale_id=${posId}`, { headers: { Authorization: `Bearer ${tk.adm}` } })).text();
-  assert.ok(csv.includes(counted.sku) && csv.includes('-2'));
-  assert.equal((await fetch(`${B}/controls/reports/inexistente?format=csv`, { headers: { Authorization: `Bearer ${tk.adm}` } })).status, 404);
-  assert.equal((await fetch(`${B}/controls/reports/historial?format=csv`, { headers: { Authorization: `Bearer ${tk.pv1}` } })).status, 403);
+  const csv = await (await fetch(`${B}/controls/reports/cajas?format=csv&point_of_sale_id=${posId}`, { headers: { Authorization: `Bearer ${tk.adm}` } })).text();
+  for (const it of ids) assert.ok(csv.includes(`#${it.id}`), `session ${it.id} in the report`);
+  assert.equal((await fetch(`${B}/controls/reports/cajas?format=csv`, { headers: { Authorization: `Bearer ${tk.pv1}` } })).status, 403);
+  // Sales tab: filter by session
+  assert.ok((await call('GET', `/sales?session_id=${ids[0].id}`, 'adm')).j.every((s) => 'unidades' in s));
 });

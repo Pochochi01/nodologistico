@@ -3,13 +3,15 @@ import { HttpError } from '../utils/http.js';
 import { listAudit } from '../services/audit.js';
 import { emitEvent } from '../services/events.js';
 import {
-  ALERT_DAYS, RESULTADOS, cashClosings, controlHistory, createControl, filterRows, kpis, parsePeriod, posMetrics, productStock,
+  ALERT_DAYS, RESULTADOS, SESSION_STATES, cashClosings, controlHistory, createControl, filterRows, kpis, listSessions, parsePeriod, posMetrics, productStock,
 } from '../services/controls.js';
+import { listBySession } from '../services/cashExpenses.js';
 import { REPORTS, sendReport } from '../services/controlReports.js';
 
 /**
- * Control operativo y rendición de puntos de venta (rol administrador).
- * Lectura: rendiciones.ver · Registrar revisiones: rendiciones.revisar (ver routes/index.js).
+ * Control operativo y rendición de puntos de venta.
+ * Access: EVERY administrator (scope SUPER_ADMIN / ADMIN_COMPLEJO) views and reviews (routes/index.js);
+ * each review keeps the user who made it. The unit of control is the CASH SESSION.
  */
 const optId = (v) => (v ? Number(v) || null : null);
 
@@ -25,11 +27,14 @@ export async function overview(req, res) {
             WHERE u.complex_id = ? AND u.rol = 'PUNTO_VENTA' ORDER BY u.nombre`, [req.complexId]),
     query('SELECT id, codigo, nombre, activo FROM points_of_sale WHERE complex_id = ? ORDER BY codigo', [req.complexId]),
   ]);
+  const cajas = await query(
+    `SELECT r.id, r.codigo, r.nombre, r.point_of_sale_id, pos.codigo AS pos_codigo FROM cash_registers r
+       JOIN points_of_sale pos ON pos.id = r.point_of_sale_id WHERE pos.complex_id = ? ORDER BY pos.codigo, r.codigo`, [req.complexId]);
   res.json({
     periodo: period, alert_days: ALERT_DAYS, kpis: await kpis(pool, req.complexId, rows, period), rows,
     alertas: rows.flatMap((r) => r.alertas.map((a) => ({ ...a, point_of_sale_id: r.point_of_sale_id, pv: `${r.codigo} · ${r.nombre}` })))
       .sort((a, b) => ({ alta: 0, media: 1, baja: 2 }[a.severidad] - { alta: 0, media: 1, baja: 2 }[b.severidad])),
-    opciones: { vendedores, puntos_venta: pvs, resultados: RESULTADOS },
+    opciones: { vendedores, puntos_venta: pvs, cajas, resultados: RESULTADOS, estados_caja: SESSION_STATES },
   });
 }
 
@@ -48,6 +53,38 @@ export async function detail(req, res) {
     [req.complexId, posId, posId]),
   ]);
   res.json({ periodo: period, resumen: row, stock, cierres, historial, vendedores });
+}
+
+/**
+ * Cash sessions of the period, ONE ROW PER SESSION (several per day are listed separately, never grouped):
+ * GET /controls/sessions?desde&hasta&point_of_sale_id&register_id&estado
+ */
+export async function sessions(req, res) {
+  const period = parsePeriod(req.query);
+  const estado = SESSION_STATES.includes(req.query.estado) ? req.query.estado : null;
+  const rows = await listSessions(pool, req.complexId, {
+    ...period, posId: optId(req.query.point_of_sale_id), registerId: optId(req.query.register_id), estado,
+  });
+  const sum = (k) => Math.round(rows.reduce((a, r) => a + (Number(r[k]) || 0), 0) * 100) / 100;
+  res.json({
+    periodo: period, rows,
+    totales: { cajas: rows.length, ventas: sum('ventas_total'), gastos: sum('gastos_total'), esperada: sum('recaudacion_esperada'),
+      declarada: sum('recaudacion_declarada'), diferencia: sum('diferencia'), pendientes: rows.filter((r) => r.estado === 'PENDIENTE').length },
+  });
+}
+
+/** One cash session: its own figures, payments by method, expenses (with receipts), sales count and its review history. */
+export async function sessionDetail(req, res) {
+  const id = Number(req.params.id);
+  const [row] = await listSessions(pool, req.complexId, { sessionId: id });
+  if (!row) throw new HttpError(404, 'Caja no encontrada en este complejo');
+  const [porMetodo, gastos, historial, stock] = await Promise.all([
+    query('SELECT metodo, concepto, COUNT(*) AS operaciones, SUM(monto) AS monto FROM payments WHERE session_id = ? GROUP BY metodo, concepto ORDER BY metodo, concepto', [id]),
+    listBySession(pool, req.complexId, id),
+    controlHistory(pool, req.complexId, { sessionId: id }),
+    productStock(pool, req.complexId, row.point_of_sale_id, { hasta: parsePeriod({}).hasta }),
+  ]);
+  res.json({ sesion: row, porMetodo, gastos, historial, stock });
 }
 
 /** Audit trail of one review (audit_log, immutable). */

@@ -24,6 +24,16 @@ export const RESULTADOS = [
   { key: 'PENDIENTE_REVISION', label: 'Pendiente de revisión', tone: 'sky' },
 ];
 export const RESULTADO_LABEL = Object.fromEntries(RESULTADOS.map((r) => [r.key, r]));
+/** State of a CASH SESSION (the unit of control) = latest review of that session. */
+export const SESSION_STATE = {
+  PENDIENTE: { label: 'Pendiente', tone: 'amber' },
+  PENDIENTE_REVISION: { label: 'En revisión', tone: 'sky' },
+  APROBADO: { label: 'Aprobada', tone: 'emerald' },
+  OBSERVADO: { label: 'Observada', tone: 'amber' },
+  RECHAZADO: { label: 'Rechazada', tone: 'rose' },
+  ABIERTA: { label: 'Abierta', tone: 'slate' },
+};
+export const SessionBadge = ({ estado }) => <Badge tone={SESSION_STATE[estado]?.tone}>{SESSION_STATE[estado]?.label || estado}</Badge>;
 export const RENDICION = { PENDIENTE: { label: 'Pendiente de rendir', tone: 'amber' }, AL_DIA: { label: 'Al día', tone: 'emerald' } };
 /** Traffic light: green = no differences, yellow = pending review, red = differences detected. */
 export const SEMAFORO = {
@@ -42,7 +52,8 @@ export const Light = ({ value, withLabel = false }) => (
 );
 
 const REPORTES = [
-  { key: 'rendiciones', label: 'Rendiciones por período' },
+  { key: 'cajas', label: 'Cajas (una fila por sesión)' },
+  { key: 'rendiciones', label: 'Revisiones por período' },
   { key: 'diferencias-stock', label: 'Diferencias de stock' },
   { key: 'diferencias-monetarias', label: 'Diferencias monetarias' },
   { key: 'pendientes', label: 'Rendiciones pendientes' },

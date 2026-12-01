@@ -1,6 +1,7 @@
 import { HttpError } from '../utils/http.js';
 import { round2 } from '../utils/items.js';
 import { audit } from './audit.js';
+import { sessionTotals } from './cashSession.js';
 
 /**
  * Control operativo y rendición de puntos de venta.
@@ -37,6 +38,16 @@ export function parsePeriod(q = {}) {
 }
 
 const byPos = (rows) => new Map(rows.map((r) => [r.point_of_sale_id, r]));
+
+/** Latest review of each cash session (state of the session). */
+export const LATEST_BY_SESSION = `(SELECT c.cash_session_id, c.id, c.resultado, c.user_id, c.fecha_revision FROM pos_controls c
+  JOIN (SELECT cash_session_id, MAX(id) AS id FROM pos_controls WHERE cash_session_id IS NOT NULL GROUP BY cash_session_id) m ON m.id = c.id)`;
+/** Reviews by PERIOD approved before version 016 (compatibility): they settle the sessions closed up to periodo_hasta. */
+export const LEGACY_APPROVED = `(SELECT point_of_sale_id, MAX(periodo_hasta) AS hasta FROM pos_controls
+  WHERE cash_session_id IS NULL AND resultado = 'APROBADO' GROUP BY point_of_sale_id)`;
+/** A session is settled when its latest review is APPROVED (or a legacy approved period covers its closing). */
+// COALESCE: without a review ls.resultado is NULL and NOT (NULL) would silently drop the session (three-valued logic)
+export const SETTLED = `(COALESCE(ls.resultado, '') = 'APROBADO' OR COALESCE(cs.cerrada_at IS NOT NULL AND la.hasta IS NOT NULL AND cs.cerrada_at < la.hasta + INTERVAL 1 DAY, 0))`;
 const n = (v) => Number(v) || 0;
 
 /**
@@ -50,7 +61,7 @@ export async function posMetrics(db, complexId, { desde, hasta, posId = null, ve
   const sellerP = vendedorId ? [vendedorId] : [];
   const range = [desde, hasta];
 
-  const [[pvs], [sales], [orders], [moves], [stock], [cash], [openSales], [latest], [pending], [approved]] = await Promise.all([
+  const [[pvs], [sales], [orders], [moves], [stock], [closed], [openSales], [latest], [pending], [approved], [unreviewed]] = await Promise.all([
     db.query(
       `SELECT pos.id AS point_of_sale_id, pos.codigo, pos.nombre, pos.activo, pos.created_at,
               GROUP_CONCAT(DISTINCT CASE WHEN u.activo = 1 THEN u.nombre END ORDER BY u.nombre SEPARATOR ', ') AS responsables
@@ -79,12 +90,10 @@ export async function posMetrics(db, complexId, { desde, hasta, posId = null, ve
     db.query(
       `SELECT ps.point_of_sale_id, SUM(ps.stock_actual) AS stock_actual FROM pos_stock ps JOIN points_of_sale pos ON pos.id = ps.point_of_sale_id
         WHERE pos.complex_id = ?${posSql} GROUP BY ps.point_of_sale_id`, [complexId, ...posP]),
+    // Sessions CLOSED in the period: each one is evaluated on its own (services/cashSession.js) and then added up
     db.query(
-      `SELECT r.point_of_sale_id, COUNT(*) AS cierres, SUM(cs.efectivo_esperado) AS esperado, SUM(cs.efectivo_declarado) AS declarado,
-              SUM(ABS(cs.efectivo_declarado - cs.efectivo_esperado) >= 0.01) AS cierres_con_diferencia
-         FROM cash_sessions cs JOIN cash_registers r ON r.id = cs.register_id JOIN points_of_sale pos ON pos.id = r.point_of_sale_id
-        WHERE pos.complex_id = ? AND cs.cerrada_at >= ? AND cs.cerrada_at < ? + INTERVAL 1 DAY${posSql}
-        GROUP BY r.point_of_sale_id`, [complexId, ...range, ...posP]),
+      `SELECT r.point_of_sale_id, cs.id FROM cash_sessions cs JOIN cash_registers r ON r.id = cs.register_id JOIN points_of_sale pos ON pos.id = r.point_of_sale_id
+        WHERE pos.complex_id = ? AND cs.cerrada_at >= ? AND cs.cerrada_at < ? + INTERVAL 1 DAY${posSql}`, [complexId, ...range, ...posP]),
     // Sales whose cash register is still open: not settled yet (independent of the date filter)
     db.query(
       `SELECT s.point_of_sale_id, COUNT(*) AS ventas, SUM(s.total) AS importe
@@ -98,21 +107,44 @@ export async function posMetrics(db, complexId, { desde, hasta, posId = null, ve
          JOIN (SELECT point_of_sale_id, MAX(id) AS id FROM pos_controls WHERE complex_id = ? GROUP BY point_of_sale_id) l ON l.id = c.id
          JOIN users u ON u.id = c.user_id JOIN points_of_sale pos ON pos.id = c.point_of_sale_id
         WHERE 1 = 1${posSql}`, [complexId, ...posP]),
-    // Pending settlement: sales after the period of the last APPROVED review (accumulated)
+    // Pending settlement: sales of cash sessions whose latest review is not APPROVED (each session on its own)
     db.query(
       `SELECT s.point_of_sale_id, COUNT(*) AS ventas, SUM(s.total) AS importe,
               SUM((SELECT COALESCE(SUM(si.cantidad - si.cantidad_anulada), 0) FROM sale_items si WHERE si.sale_id = s.id)) AS unidades
-         FROM sales s JOIN points_of_sale pos ON pos.id = s.point_of_sale_id
-         LEFT JOIN (SELECT point_of_sale_id, MAX(periodo_hasta) AS hasta FROM pos_controls
-                     WHERE complex_id = ? AND resultado = 'APROBADO' GROUP BY point_of_sale_id) a ON a.point_of_sale_id = s.point_of_sale_id
-        WHERE s.complex_id = ? AND s.estado <> 'ANULADA' AND (a.hasta IS NULL OR s.created_at >= a.hasta + INTERVAL 1 DAY)${posSql}
-        GROUP BY s.point_of_sale_id`, [complexId, complexId, ...posP]),
+         FROM sales s JOIN cash_sessions cs ON cs.id = s.session_id JOIN points_of_sale pos ON pos.id = s.point_of_sale_id
+         LEFT JOIN ${LATEST_BY_SESSION} ls ON ls.cash_session_id = cs.id
+         LEFT JOIN ${LEGACY_APPROVED} la ON la.point_of_sale_id = s.point_of_sale_id
+        WHERE s.complex_id = ? AND s.estado <> 'ANULADA' AND NOT ${SETTLED}${posSql}
+        GROUP BY s.point_of_sale_id`, [complexId, ...posP]),
+    // "Settled up to": latest closing among approved sessions (or legacy approved period)
     db.query(
-      `SELECT c.point_of_sale_id, MAX(c.periodo_hasta) AS hasta FROM pos_controls c JOIN points_of_sale pos ON pos.id = c.point_of_sale_id
-        WHERE c.complex_id = ? AND c.resultado = 'APROBADO'${posSql} GROUP BY c.point_of_sale_id`, [complexId, ...posP]),
+      `SELECT pos.id AS point_of_sale_id,
+              GREATEST(COALESCE((SELECT MAX(DATE(cs.cerrada_at)) FROM cash_sessions cs JOIN cash_registers r ON r.id = cs.register_id
+                                  JOIN ${LATEST_BY_SESSION} ls ON ls.cash_session_id = cs.id
+                                 WHERE r.point_of_sale_id = pos.id AND ls.resultado = 'APROBADO'), '1000-01-01'),
+                       COALESCE((SELECT hasta FROM ${LEGACY_APPROVED} la WHERE la.point_of_sale_id = pos.id), '1000-01-01')) AS hasta
+         FROM points_of_sale pos WHERE pos.complex_id = ?${posSql}`, [complexId, ...posP]),
+    // Closed sessions without any review (they must be reviewed one by one)
+    db.query(
+      `SELECT r.point_of_sale_id, COUNT(*) AS cajas FROM cash_sessions cs JOIN cash_registers r ON r.id = cs.register_id
+         JOIN points_of_sale pos ON pos.id = r.point_of_sale_id
+         LEFT JOIN ${LATEST_BY_SESSION} ls ON ls.cash_session_id = cs.id
+         LEFT JOIN ${LEGACY_APPROVED} la ON la.point_of_sale_id = r.point_of_sale_id
+        WHERE pos.complex_id = ? AND cs.cerrada_at IS NOT NULL AND ls.id IS NULL AND NOT ${SETTLED}${posSql}
+        GROUP BY r.point_of_sale_id`, [complexId, ...posP]),
   ]);
+  const totals = await sessionTotals(db, closed.map((c) => c.id));
+  const cash = new Map();
+  for (const c of closed) {
+    const t = totals.get(c.id);
+    if (!t) continue;
+    const a = cash.get(c.point_of_sale_id) || { cierres: 0, esperado: 0, declarado: 0, diferencia: 0, gastos: 0, cierres_con_diferencia: 0 };
+    a.cierres += 1; a.esperado += t.recaudacion_esperada; a.declarado += t.recaudacion_declarada; a.diferencia += t.diferencia; a.gastos += t.gastos_total;
+    if (Math.abs(t.diferencia) >= 0.01) a.cierres_con_diferencia += 1;
+    cash.set(c.point_of_sale_id, a);
+  }
 
-  const S = byPos(sales); const O = byPos(orders); const M = byPos(moves); const K = byPos(stock); const C = byPos(cash);
+  const S = byPos(sales); const O = byPos(orders); const M = byPos(moves); const K = byPos(stock); const C = cash; const U = byPos(unreviewed);
   const OS = byPos(openSales); const L = byPos(latest); const P = byPos(pending); const A = byPos(approved);
 
   return pvs.map((pv) => {
@@ -121,7 +153,8 @@ export async function posMetrics(db, complexId, { desde, hasta, posId = null, ve
     const stockActual = n(K.get(id)?.stock_actual);
     const esperado = round2(n(c?.esperado));
     const declarado = round2(n(c?.declarado));
-    const difMonto = round2(declarado - esperado);
+    const difMonto = round2(n(c?.diferencia)); // sum of the differences of each closed session (never carried over)
+    const aprobadoHasta = A.get(id)?.hasta;
     const difStock = n(last?.diferencia_stock);
     const diasSinRevision = last ? n(last.dias) : Math.max(0, Math.floor((Date.now() - new Date(pv.created_at.replace(' ', 'T')).getTime()) / 86400000));
     const pendImporte = round2(n(p?.importe));
@@ -132,11 +165,12 @@ export async function posMetrics(db, complexId, { desde, hasta, posId = null, ve
       stock_asignado: n(m?.asignado), entradas: n(m?.entradas), salidas: n(m?.salidas),
       stock_inicial: stockActual - n(m?.mov_desde), stock_teorico: stockActual - n(m?.mov_post), stock_actual: stockActual,
       cierres: n(c?.cierres), cierres_con_diferencia: n(c?.cierres_con_diferencia),
-      recaudacion_esperada: esperado, recaudacion_informada: declarado, diferencia_monto: difMonto,
+      recaudacion_esperada: esperado, recaudacion_informada: declarado, diferencia_monto: difMonto, gastos: round2(n(c?.gastos)),
+      cajas_sin_revisar: n(U.get(id)?.cajas),
       diferencia_stock: difStock,
       ventas_caja_abierta: n(os?.ventas), importe_caja_abierta: round2(n(os?.importe)),
       pendiente_ventas: n(p?.ventas), pendiente_importe: pendImporte, pendiente_unidades: n(p?.unidades),
-      ultimo_aprobado: A.get(id)?.hasta || null,
+      ultimo_aprobado: aprobadoHasta && aprobadoHasta !== '1000-01-01' ? aprobadoHasta : null,
       estado_rendicion: pendImporte > 0 ? 'PENDIENTE' : 'AL_DIA',
       estado_revision: last ? last.resultado : 'SIN_CONTROL',
       ultima_revision: last ? { id: last.id, fecha: last.fecha_revision, administrador: last.administrador, resultado: last.resultado,
@@ -155,8 +189,9 @@ export async function posMetrics(db, complexId, { desde, hasta, posId = null, ve
 function alertsFor(r) {
   const a = [];
   if (r.diferencia_stock !== 0) a.push({ tipo: 'STOCK', severidad: 'alta', mensaje: `Diferencia de stock en el último conteo: ${r.diferencia_stock > 0 ? '+' : ''}${r.diferencia_stock} u.` });
-  if (Math.abs(r.diferencia_monto) >= 0.01) a.push({ tipo: 'DINERO', severidad: 'alta', mensaje: `Diferencia de caja en el período: ${r.diferencia_monto > 0 ? '+' : ''}${r.diferencia_monto.toFixed(2)} (${r.cierres_con_diferencia} cierre${r.cierres_con_diferencia === 1 ? '' : 's'})` });
+  if (Math.abs(r.diferencia_monto) >= 0.01) a.push({ tipo: 'DINERO', severidad: 'alta', mensaje: `Diferencia de caja en el período (suma de cada cierre): ${r.diferencia_monto > 0 ? '+' : ''}${r.diferencia_monto.toFixed(2)} (${r.cierres_con_diferencia} cierre${r.cierres_con_diferencia === 1 ? '' : 's'})` });
   if (r.activo && r.dias_sin_revision > ALERT_DAYS) a.push({ tipo: 'SIN_REVISION', severidad: 'media', mensaje: `${r.dias_sin_revision} días sin revisión` });
+  if (r.cajas_sin_revisar > 0) a.push({ tipo: 'CAJAS_SIN_REVISAR', severidad: 'media', mensaje: `${r.cajas_sin_revisar} caja${r.cajas_sin_revisar === 1 ? '' : 's'} cerrada${r.cajas_sin_revisar === 1 ? '' : 's'} sin revisar` });
   if (r.pendiente_ventas > 0) a.push({ tipo: 'SIN_RENDICION', severidad: 'media', mensaje: `${r.pendiente_ventas} venta${r.pendiente_ventas === 1 ? '' : 's'} sin rendición aprobada` });
   if (r.ventas_caja_abierta > 0) a.push({ tipo: 'CAJA_ABIERTA', severidad: 'baja', mensaje: `${r.ventas_caja_abierta} venta${r.ventas_caja_abierta === 1 ? '' : 's'} en caja aún abierta` });
   return a;
@@ -185,6 +220,8 @@ export async function kpis(db, complexId, rows, { desde, hasta }) {
     stock_asignado: sum('stock_asignado'), stock_actual: sum('stock_actual'),
     mercaderia_pendiente: sum('pendiente_unidades'), importe_pendiente: round2(sum('pendiente_importe')),
     rendiciones_pendientes: rows.filter((r) => r.estado_rendicion === 'PENDIENTE').length,
+    cajas_sin_revisar: sum('cajas_sin_revisar'),
+    gastos: round2(sum('gastos')),
     revisiones: porResultado,
     diferencias_stock: rows.reduce((a, r) => a + Math.abs(r.diferencia_stock), 0),
     pv_con_diferencia_stock: rows.filter((r) => r.diferencia_stock !== 0).length,
@@ -206,26 +243,64 @@ export async function productStock(db, complexId, posId, { hasta }) {
   return rows;
 }
 
+/** Cash closings of a PV in the period (PV detail). Figures from services/cashSession.js. */
 export async function cashClosings(db, complexId, posId, { desde, hasta }) {
-  const [rows] = await db.query(
-    `SELECT cs.id, r.nombre AS caja, cs.abierta_at, cs.cerrada_at, cs.monto_inicial, cs.efectivo_esperado, cs.efectivo_declarado,
-            ROUND(cs.efectivo_declarado - cs.efectivo_esperado, 2) AS diferencia, u.nombre AS cerrada_por
-       FROM cash_sessions cs JOIN cash_registers r ON r.id = cs.register_id JOIN points_of_sale pos ON pos.id = r.point_of_sale_id
-       LEFT JOIN users u ON u.id = cs.cerrada_por
-      WHERE pos.complex_id = ? AND r.point_of_sale_id = ? AND cs.cerrada_at >= ? AND cs.cerrada_at < ? + INTERVAL 1 DAY
-      ORDER BY cs.cerrada_at DESC`, [complexId, posId, desde, hasta]);
-  return rows;
+  return (await listSessions(db, complexId, { desde, hasta, posId, soloCerradas: true })).map((s) => ({
+    id: s.id, caja: s.caja, abierta_at: s.abierta_at, cerrada_at: s.cerrada_at, monto_inicial: s.monto_inicial,
+    efectivo_esperado: s.efectivo_esperado, efectivo_declarado: s.efectivo_declarado, gastos: s.gastos_total,
+    recaudacion_esperada: s.recaudacion_esperada, recaudacion_declarada: s.recaudacion_declarada, diferencia: s.diferencia,
+    cerrada_por: s.cerrada_por, estado: s.estado,
+  }));
 }
 
-/** History of reviews (chronological, newest first), with their counted products. */
-export async function controlHistory(db, complexId, { posId = null, desde = null, hasta = null } = {}) {
+/** States of a cash session in the operational control. */
+export const SESSION_STATES = ['ABIERTA', 'PENDIENTE', 'PENDIENTE_REVISION', 'APROBADO', 'OBSERVADO', 'RECHAZADO'];
+
+/**
+ * Cash sessions (the unit of control): one row per session, never grouped by day.
+ * Filters: desde/hasta (opening date), posId, registerId, estado (SESSION_STATES), sessionId.
+ * Each row carries its own figures (sessionTotals) and the state of its latest review.
+ */
+export async function listSessions(db, complexId, { desde, hasta, posId = null, registerId = null, estado = null, sessionId = null, soloCerradas = false }) {
+  const where = ['pos.complex_id = ?']; const params = [complexId];
+  if (sessionId) { where.push('cs.id = ?'); params.push(sessionId); } else {
+    where.push('cs.abierta_at >= ? AND cs.abierta_at < ? + INTERVAL 1 DAY'); params.push(desde, hasta);
+  }
+  if (posId) { where.push('r.point_of_sale_id = ?'); params.push(posId); }
+  if (registerId) { where.push('r.id = ?'); params.push(registerId); }
+  if (soloCerradas) where.push('cs.cerrada_at IS NOT NULL');
+  const [rows] = await db.query(
+    `SELECT cs.id, cs.register_id, r.codigo AS caja_codigo, r.nombre AS caja, r.point_of_sale_id, pos.codigo AS pos_codigo, pos.nombre AS punto_venta,
+            cs.abierta_at, cs.cerrada_at, ua.nombre AS abierta_por, uc.nombre AS cerrada_por,
+            ls.id AS control_id, ls.resultado, ls.fecha_revision, ur.nombre AS revisor,
+            (la.hasta IS NOT NULL AND cs.cerrada_at IS NOT NULL AND cs.cerrada_at < la.hasta + INTERVAL 1 DAY) AS rendida_por_periodo,
+            (SELECT COUNT(*) FROM pos_controls pc WHERE pc.cash_session_id = cs.id) AS revisiones
+       FROM cash_sessions cs JOIN cash_registers r ON r.id = cs.register_id JOIN points_of_sale pos ON pos.id = r.point_of_sale_id
+       JOIN users ua ON ua.id = cs.abierta_por LEFT JOIN users uc ON uc.id = cs.cerrada_por
+       LEFT JOIN ${LATEST_BY_SESSION} ls ON ls.cash_session_id = cs.id LEFT JOIN users ur ON ur.id = ls.user_id
+       LEFT JOIN ${LEGACY_APPROVED} la ON la.point_of_sale_id = r.point_of_sale_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY cs.abierta_at DESC, cs.id DESC LIMIT 2000`, params);
+  const totals = await sessionTotals(db, rows.map((r) => r.id));
+  const out = rows.map((r) => {
+    const st = !r.cerrada_at ? 'ABIERTA' : r.resultado || (r.rendida_por_periodo ? 'APROBADO' : 'PENDIENTE');
+    return { ...r, rendida_por_periodo: Boolean(r.rendida_por_periodo), revisiones: n(r.revisiones), estado: st, ...totals.get(r.id) };
+  });
+  return estado ? out.filter((r) => r.estado === estado) : out;
+}
+
+/** History of reviews (newest first), with their counted products and the cash session they belong to. */
+export async function controlHistory(db, complexId, { posId = null, sessionId = null, desde = null, hasta = null } = {}) {
   const where = ['c.complex_id = ?']; const params = [complexId];
   if (posId) { where.push('c.point_of_sale_id = ?'); params.push(posId); }
+  if (sessionId) { where.push('c.cash_session_id = ?'); params.push(sessionId); }
   if (desde) { where.push('c.fecha_revision >= ?'); params.push(desde); }
   if (hasta) { where.push('c.fecha_revision < ? + INTERVAL 1 DAY'); params.push(hasta); }
   const [rows] = await db.query(
-    `SELECT c.*, u.nombre AS administrador, pos.codigo AS pos_codigo, pos.nombre AS punto_venta
+    `SELECT c.*, u.nombre AS administrador, pos.codigo AS pos_codigo, pos.nombre AS punto_venta,
+            r.nombre AS caja, cs.abierta_at AS caja_abierta_at, cs.cerrada_at AS caja_cerrada_at
        FROM pos_controls c JOIN users u ON u.id = c.user_id JOIN points_of_sale pos ON pos.id = c.point_of_sale_id
+       LEFT JOIN cash_sessions cs ON cs.id = c.cash_session_id LEFT JOIN cash_registers r ON r.id = cs.register_id
       WHERE ${where.join(' AND ')} ORDER BY c.id DESC LIMIT 1000`, params);
   if (!rows.length) return rows;
   const [items] = await db.query(
@@ -235,24 +310,31 @@ export async function controlHistory(db, complexId, { posId = null, desde = null
   const byCtrl = new Map();
   for (const it of items) { if (!byCtrl.has(it.control_id)) byCtrl.set(it.control_id, []); byCtrl.get(it.control_id).push(it); }
   return rows.map((r) => ({ ...r, coincide_venta_stock: Boolean(r.coincide_venta_stock), coincide_venta_dinero: Boolean(r.coincide_venta_dinero),
-    coincide_sobrante: Boolean(r.coincide_sobrante), diferencias_detectadas: Boolean(r.diferencias_detectadas), items: byCtrl.get(r.id) || [] }));
+    coincide_sobrante: Boolean(r.coincide_sobrante), diferencias_detectadas: Boolean(r.diferencias_detectadas),
+    tipo: r.cash_session_id ? 'CAJA' : 'PERIODO', items: byCtrl.get(r.id) || [] }));
 }
 
 /**
- * Registers a formal review (append-only). The figures are a SNAPSHOT computed by the server for the period;
- * the client only sends the result, the checks, the money handed over and the optional physical count.
+ * Registers a formal review of ONE closed cash session (append-only). The figures are a SNAPSHOT of that session only
+ * (services/cashSession.js): nothing from other sessions is carried over. The client sends the result, the checks,
+ * optionally the money actually handed over (default: declared at closing) and an optional physical count.
  */
 export async function createControl(conn, req, body) {
-  const posId = Number(body.point_of_sale_id);
-  if (!posId) throw new HttpError(400, 'Indique el punto de venta');
-  const { desde, hasta } = parsePeriod({ desde: body.periodo_desde, hasta: body.periodo_hasta });
+  const sessionId = Number(body.cash_session_id);
+  if (!sessionId) throw new HttpError(400, 'Indique la caja (sesión) a revisar');
   if (!RESULTADOS.includes(body.resultado)) throw new HttpError(400, 'Resultado del control inválido');
   const obs = String(body.observaciones || '').trim().slice(0, 2000);
   if (['OBSERVADO', 'RECHAZADO'].includes(body.resultado) && !obs) throw new HttpError(400, 'Las revisiones observadas o rechazadas requieren observaciones');
 
-  const [[pv]] = await conn.query('SELECT id, codigo, nombre FROM points_of_sale WHERE id = ? AND complex_id = ?', [posId, req.complexId]);
-  if (!pv) throw new HttpError(404, 'Punto de venta no encontrado en este complejo');
-  const [row] = await posMetrics(conn, req.complexId, { desde, hasta, posId });
+  const [[sess]] = await conn.query(
+    `SELECT cs.id, cs.abierta_at, cs.cerrada_at, r.point_of_sale_id, r.nombre AS caja, pos.codigo, pos.nombre
+       FROM cash_sessions cs JOIN cash_registers r ON r.id = cs.register_id JOIN points_of_sale pos ON pos.id = r.point_of_sale_id
+      WHERE cs.id = ? AND pos.complex_id = ? FOR UPDATE`, [sessionId, req.complexId]);
+  if (!sess) throw new HttpError(404, 'Caja no encontrada en este complejo');
+  if (!sess.cerrada_at) throw new HttpError(409, 'La caja sigue abierta: solo se revisan cajas cerradas');
+  const posId = sess.point_of_sale_id;
+  const [prev] = await listSessions(conn, req.complexId, { sessionId });
+  const t = prev; // figures of THIS session only
 
   // Physical count (optional): compared against the CURRENT system stock (the count is made now)
   const conteo = Array.isArray(body.conteo) ? body.conteo.filter((c) => c && c.stock_fisico !== '' && c.stock_fisico !== null && c.stock_fisico !== undefined) : [];
@@ -278,21 +360,21 @@ export async function createControl(conn, req, body) {
   const difStockAbs = items.reduce((a, i) => a + Math.abs(i.stock_fisico - i.stock_teorico), 0);
 
   const informada = body.recaudacion_informada === '' || body.recaudacion_informada === undefined || body.recaudacion_informada === null
-    ? row.recaudacion_informada : round2(body.recaudacion_informada);
-  if (!(informada >= 0)) throw new HttpError(400, 'La recaudación informada debe ser un importe mayor o igual a 0');
-  const difMonto = round2(informada - row.recaudacion_esperada);
+    ? t.recaudacion_declarada : round2(body.recaudacion_informada);
+  if (!Number.isFinite(informada)) throw new HttpError(400, 'La recaudación informada debe ser un importe válido');
+  const difMonto = round2(informada - t.recaudacion_esperada);
   const detected = Boolean(body.diferencias_detectadas) || difStockAbs > 0 || Math.abs(difMonto) >= 0.01;
   if (body.resultado === 'APROBADO' && detected && !obs) throw new HttpError(400, 'Para aprobar con diferencias detectadas, justifique en observaciones');
 
   const [ins] = await conn.query(
-    `INSERT INTO pos_controls (complex_id, point_of_sale_id, user_id, periodo_desde, periodo_hasta, resultado,
+    `INSERT INTO pos_controls (complex_id, point_of_sale_id, cash_session_id, user_id, periodo_desde, periodo_hasta, resultado,
        coincide_venta_stock, coincide_venta_dinero, coincide_sobrante, diferencias_detectadas,
-       ventas_cantidad, ventas_total, unidades_vendidas, recaudacion_esperada, recaudacion_informada, diferencia_monto,
+       ventas_cantidad, ventas_total, unidades_vendidas, total_gastos, recaudacion_esperada, recaudacion_informada, diferencia_monto,
        stock_teorico, stock_fisico, diferencia_stock, observaciones)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [req.complexId, posId, req.user.id, desde, hasta, body.resultado,
+     VALUES (?,?,?,?,DATE(?),DATE(?),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [req.complexId, posId, sessionId, req.user.id, sess.abierta_at, sess.cerrada_at, body.resultado,
       body.coincide_venta_stock ? 1 : 0, body.coincide_venta_dinero ? 1 : 0, body.coincide_sobrante ? 1 : 0, detected ? 1 : 0,
-      row.ventas, row.importe, row.unidades, row.recaudacion_esperada, informada, difMonto,
+      t.ventas_cantidad, t.ventas_total, t.unidades, t.gastos_total, t.recaudacion_esperada, informada, difMonto,
       stockTeorico, stockFisico, difStock, obs || null]);
   if (items.length) {
     await conn.query('INSERT INTO pos_control_items (control_id, product_id, stock_teorico, stock_fisico) VALUES ?',
@@ -300,10 +382,12 @@ export async function createControl(conn, req, body) {
   }
   await audit(conn, req, {
     entidad: 'pos_control', entidadId: ins.insertId, accion: 'REVISION',
-    estadoAnterior: row.estado_revision, estadoNuevo: body.resultado,
-    valorNuevo: { point_of_sale_id: posId, periodo: [desde, hasta], ventas: row.ventas, ventas_total: row.importe,
-      recaudacion_esperada: row.recaudacion_esperada, recaudacion_informada: informada, diferencia_monto: difMonto,
-      diferencia_stock: difStock, productos_contados: items.length, diferencias_detectadas: detected, observaciones: obs || null },
+    estadoAnterior: t.estado, estadoNuevo: body.resultado,
+    valorNuevo: { cash_session_id: sessionId, point_of_sale_id: posId, caja: sess.caja, apertura: sess.abierta_at, cierre: sess.cerrada_at,
+      ventas: t.ventas_cantidad, ventas_total: t.ventas_total, gastos: t.gastos_total, recaudacion_esperada: t.recaudacion_esperada,
+      recaudacion_informada: informada, diferencia_monto: difMonto, diferencia_stock: difStock, productos_contados: items.length,
+      diferencias_detectadas: detected, observaciones: obs || null },
   });
-  return { id: ins.insertId, resultado: body.resultado, diferencia_monto: difMonto, diferencia_stock: difStock, diferencias_detectadas: detected, punto_venta: pv };
+  return { id: ins.insertId, resultado: body.resultado, diferencia_monto: difMonto, diferencia_stock: difStock, diferencias_detectadas: detected,
+    punto_venta: { id: posId, codigo: sess.codigo, nombre: sess.nombre }, cash_session_id: sessionId };
 }

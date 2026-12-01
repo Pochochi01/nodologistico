@@ -1,32 +1,28 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { api } from '../../services/api';
 import { useApi, useLiveEvents } from '../../hooks/useApi';
 import { useSmartSearch } from '../../hooks/useSmartSearch';
-import { useAuth } from '../../context/AuthContext';
 import Icon from '../../components/Icon';
-import { Badge, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Spinner, Tabs, useToast } from '../../components/ui';
+import { Badge, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Tabs } from '../../components/ui';
 import { MOV_TIPOS, fmtDate, fmtDateTime, fmtMoney, fmtNum } from '../../utils/format';
 import { smartFilter } from '../../utils/search';
 import { SALE_ESTADOS, SaleDetail } from '../pos/Sales';
 import {
-  ALERT_TONE, Light, RENDICION, RESULTADOS, RESULTADO_LABEL, ReportsButton, RevisionBadge, defaultPeriod, exportCsv,
+  ALERT_TONE, Light, RENDICION, RESULTADO_LABEL, ReportsButton, RevisionBadge, SessionBadge, defaultPeriod, exportCsv,
 } from './controlShared';
 
 /**
  * Control operativo → detalle de un punto de venta: datos generales, resumen operativo, alertas y solapas
  * Ventas (/sales), Movimientos (/stock-movements), Auditoría (cierres de caja + historial de revisiones).
- * "Nueva revisión" registra un control formal (POST /controls, append-only).
+ * Reviews are registered per CASH SESSION (SessionControlDetail); here: PV-level analysis and its review history.
  */
 export default function PosControlDetail() {
   const { id } = useParams();
-  const { can, user } = useAuth();
   const [sp, setSp] = useSearchParams();
   const def = defaultPeriod();
   const period = { desde: sp.get('desde') || def.desde, hasta: sp.get('hasta') || def.hasta };
   const { data, loading, error, reload } = useApi(`/controls/points-of-sale/${id}`, { params: period });
   const [tab, setTab] = useState('ventas');
-  const [review, setReview] = useState(false);
   useLiveEvents((ev) => { if (['sale', 'control', 'transfer'].includes(ev.entity) && (!ev.point_of_sale_id || ev.point_of_sale_id === Number(id))) reload(); });
   const setP = (k) => (e) => { const next = new URLSearchParams(sp); next.set(k, e.target.value); setSp(next, { replace: true }); };
 
@@ -44,7 +40,6 @@ export default function PosControlDetail() {
         actions={(
           <>
             <ReportsButton params={{ ...period, point_of_sale_id: id }} />
-            {can('rendiciones.revisar') && <button type="button" className="btn-primary" onClick={() => setReview(true)}><Icon name="check" />Nueva revisión</button>}
           </>
         )} />
 
@@ -101,7 +96,6 @@ export default function PosControlDetail() {
         {tab === 'auditoria' && <AuditTab data={data} />}
       </div>
 
-      {review && <ReviewModal data={data} period={period} user={user} onClose={() => setReview(false)} onSaved={() => { setReview(false); reload(); setTab('auditoria'); }} />}
     </>
   );
 }
@@ -109,7 +103,7 @@ export default function PosControlDetail() {
 const Row = ({ k, v }) => (
   <div className="flex items-start justify-between gap-3"><dt className="shrink-0 text-slate-400">{k}</dt><dd className="min-w-0 text-right text-slate-100">{v}</dd></div>
 );
-const Mini = ({ k, v, hint, bad }) => (
+export const Mini = ({ k, v, hint, bad }) => (
   <div className={`rounded-xl px-3 py-2.5 ${bad ? 'bg-rose-500/10' : 'bg-white/[0.03]'}`}>
     <p className="truncate text-[11px] uppercase tracking-wider text-slate-500">{k}</p>
     <p className={`num truncate text-base font-semibold ${bad ? 'text-rose-300' : 'text-white'}`}>{v}</p>
@@ -266,17 +260,21 @@ function AuditTab({ data }) {
       </div>
 
       <section>
-        <h3 className="mb-2 text-sm font-semibold text-white">Cierres de caja del período</h3>
+        <h3 className="mb-2 text-sm font-semibold text-white">Cajas cerradas del período <span className="font-normal text-slate-500">· cada una se revisa por separado</span></h3>
         {!data.cierres.length ? <p className="text-sm text-slate-500">Sin cierres de caja en el período.</p> : (
           <div className="table-wrap">
-            <table className="tbl min-w-[560px]">
-              <thead><tr><th>Cierre</th><th>Caja</th><th>Cerró</th><th className="text-right">Esperado</th><th className="text-right">Declarado</th><th className="text-right">Diferencia</th></tr></thead>
+            <table className="tbl min-w-[760px]">
+              <thead><tr><th>Cierre</th><th>Caja</th><th>Cerró</th><th className="text-right">Gastos</th><th className="text-right">Esperada</th><th className="text-right">Declarada</th><th className="text-right">Diferencia</th><th>Estado</th></tr></thead>
               <tbody>
                 {data.cierres.map((c) => (
                   <tr key={c.id}>
-                    <td className="whitespace-nowrap text-slate-400">{fmtDateTime(c.cerrada_at)}</td><td>{c.caja}</td><td className="text-slate-400">{c.cerrada_por || '—'}</td>
-                    <td className="num text-right">{fmtMoney(c.efectivo_esperado)}</td><td className="num text-right">{fmtMoney(c.efectivo_declarado)}</td>
+                    <td className="whitespace-nowrap text-slate-400">{fmtDateTime(c.cerrada_at)}</td>
+                    <td><Link to={`/app/control-operativo/caja/${c.id}`} className="text-white hover:text-brand-300">{c.caja} <span className="num text-slate-500">#{c.id}</span></Link></td>
+                    <td className="text-slate-400">{c.cerrada_por || '—'}</td>
+                    <td className="num text-right text-slate-300">{fmtMoney(c.gastos)}</td>
+                    <td className="num text-right">{fmtMoney(c.recaudacion_esperada)}</td><td className="num text-right">{fmtMoney(c.recaudacion_declarada)}</td>
                     <td className={`num text-right ${Math.abs(c.diferencia) >= 0.01 ? 'font-semibold text-rose-300' : 'text-slate-500'}`}>{fmtMoney(c.diferencia)}</td>
+                    <td><SessionBadge estado={c.estado} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -294,10 +292,13 @@ function AuditTab({ data }) {
                 <span className={`absolute -left-[21px] top-3 h-2.5 w-2.5 rounded-full ${{ APROBADO: 'bg-emerald-400', OBSERVADO: 'bg-amber-400', RECHAZADO: 'bg-rose-500', PENDIENTE_REVISION: 'bg-sky-400' }[h.resultado]}`} />
                 <div className="card p-3 sm:p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm text-white"><span className="font-medium">{fmtDateTime(h.fecha_revision)}</span> · {h.administrador}</p>
+                    <p className="text-sm text-white"><span className="font-medium">{fmtDateTime(h.fecha_revision)}</span> · {h.administrador}
+                      {h.cash_session_id
+                        ? <Link to={`/app/control-operativo/caja/${h.cash_session_id}`} className="ml-2 text-xs text-brand-400">{h.caja} #{h.cash_session_id}</Link>
+                        : <span className="ml-2 text-xs text-slate-500">revisión por período (anterior)</span>}</p>
                     <Badge tone={RESULTADO_LABEL[h.resultado].tone}>{RESULTADO_LABEL[h.resultado].label}</Badge>
                   </div>
-                  <p className="mt-1 text-xs text-slate-400">Período {fmtDate(h.periodo_desde)} a {fmtDate(h.periodo_hasta)} · {fmtNum(h.ventas_cantidad)} ventas · {fmtMoney(h.ventas_total)}
+                  <p className="mt-1 text-xs text-slate-400">{h.cash_session_id ? `Caja ${fmtDateTime(h.caja_abierta_at)} → ${fmtDateTime(h.caja_cerrada_at)}` : `Período ${fmtDate(h.periodo_desde)} a ${fmtDate(h.periodo_hasta)}`} · {fmtNum(h.ventas_cantidad)} ventas · {fmtMoney(h.ventas_total)}{h.total_gastos > 0 ? ` · gastos ${fmtMoney(h.total_gastos)}` : ''}
                     {' · '}recaudación {fmtMoney(h.recaudacion_informada)} / esperada {fmtMoney(h.recaudacion_esperada)}</p>
                   <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
                     <Check ok={h.coincide_venta_stock} label="Venta y stock" />
@@ -328,9 +329,9 @@ function AuditTab({ data }) {
     </div>
   );
 }
-const Check = ({ ok, label }) => <Badge tone={ok ? 'emerald' : 'slate'}>{ok ? '✓' : '✗'} {label}</Badge>;
+export const Check = ({ ok, label }) => <Badge tone={ok ? 'emerald' : 'slate'}>{ok ? '✓' : '✗'} {label}</Badge>;
 
-function AuditTrail({ control, onClose }) {
+export function AuditTrail({ control, onClose }) {
   const { data, loading, error } = useApi(`/controls/${control.id}/audit`);
   return (
     <Modal open onClose={onClose} title="Registro de auditoría" subtitle={`Revisión #${control.id} · inmutable`}>
@@ -349,118 +350,3 @@ function AuditTrail({ control, onClose }) {
   );
 }
 const REVISION_TEXT = (k) => (k === 'SIN_CONTROL' ? 'Sin control' : RESULTADO_LABEL[k]?.label || k || '—');
-
-// ------------------------------------------------------------------ Nueva revisión
-function ReviewModal({ data, period, user, onClose, onSaved }) {
-  const r = data.resumen;
-  const [desde, setDesde] = useState(period.desde);
-  const [hasta, setHasta] = useState(period.hasta);
-  const [checks, setChecks] = useState({ coincide_venta_stock: false, coincide_venta_dinero: false, coincide_sobrante: false, diferencias_detectadas: false });
-  const [resultado, setResultado] = useState('');
-  const [obs, setObs] = useState('');
-  const [informada, setInformada] = useState(String(r.recaudacion_informada));
-  const [conteo, setConteo] = useState({});
-  const [q, setQ] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState(null);
-  const toast = useToast();
-  const products = useMemo(() => smartFilter(data.stock, q, (p) => [p.nombre_producto, p.sku]), [data.stock, q]);
-  const counted = data.stock.filter((p) => conteo[p.product_id] !== undefined && conteo[p.product_id] !== '');
-  const difStock = counted.reduce((a, p) => a + (Number(conteo[p.product_id]) - p.stock_actual), 0);
-  const difMonto = Math.round((Number(informada || 0) - r.recaudacion_esperada) * 100) / 100;
-  const detected = checks.diferencias_detectadas || difStock !== 0 || Math.abs(difMonto) >= 0.01;
-  const needsObs = ['OBSERVADO', 'RECHAZADO'].includes(resultado) || (resultado === 'APROBADO' && detected);
-
-  const submit = async (e) => {
-    e.preventDefault(); setBusy(true); setErr(null);
-    try {
-      await api.post('/controls', {
-        point_of_sale_id: r.point_of_sale_id, periodo_desde: desde, periodo_hasta: hasta, resultado, observaciones: obs, ...checks,
-        recaudacion_informada: informada === '' ? undefined : Number(informada),
-        conteo: counted.map((p) => ({ product_id: p.product_id, stock_fisico: Number(conteo[p.product_id]) })),
-      });
-      toast(`Revisión registrada: ${RESULTADO_LABEL[resultado].label}`);
-      onSaved();
-    } catch (e2) { setErr(e2); } finally { setBusy(false); }
-  };
-
-  const footer = (
-    <div className="space-y-2">
-      <ErrorBox error={err} />
-      <div className="flex items-center gap-2">
-        <p className="min-w-0 flex-1 text-xs text-slate-400">{detected ? <span className="text-rose-300">Con diferencias{needsObs ? ' · requiere observaciones' : ''}</span> : 'Sin diferencias calculadas'}</p>
-        <button type="button" className="btn-ghost" onClick={onClose}>Cancelar</button>
-        <button type="submit" form="review-form" className="btn-primary" disabled={busy || !resultado || (needsObs && !obs.trim())}>{busy ? <Spinner /> : 'Registrar revisión'}</button>
-      </div>
-    </div>
-  );
-
-  return (
-    <Modal open onClose={onClose} title="Nueva revisión" subtitle={`${r.codigo} · ${r.nombre}`} wide full footer={footer}>
-      <form id="review-form" onSubmit={submit} className="space-y-4">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Field label="Fecha de revisión"><input className="input" value={new Date().toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })} disabled /></Field>
-          <Field label="Administrador"><input className="input" value={user.nombre} disabled /></Field>
-          <Field label="Período desde"><input className="input" type="date" required value={desde} max={hasta} onChange={(e) => setDesde(e.target.value)} /></Field>
-          <Field label="Período hasta"><input className="input" type="date" required value={hasta} min={desde} onChange={(e) => setHasta(e.target.value)} /></Field>
-        </div>
-        <p className="-mt-2 text-xs text-slate-500">La fecha, la hora y el administrador los registra el servidor. Las cifras del período se guardan como foto al momento de la revisión.</p>
-
-        <section className="grid gap-2 sm:grid-cols-3">
-          <Mini k="Ventas del período" v={fmtMoney(r.importe)} hint={`${fmtNum(r.ventas)} ventas · ${fmtNum(r.unidades)} u.`} />
-          <Mini k="Recaudación esperada" v={fmtMoney(r.recaudacion_esperada)} hint={`${fmtNum(r.cierres)} cierres de caja`} />
-          <Field label="Recaudación informada / rendida">
-            <input className="input num" type="number" min="0" step="0.01" inputMode="decimal" value={informada} onChange={(e) => setInformada(e.target.value)} />
-            <span className={`mt-1 block text-xs ${Math.abs(difMonto) >= 0.01 ? 'text-rose-300' : 'text-slate-500'}`}>Diferencia {difMonto > 0 ? '+' : ''}{fmtMoney(difMonto)}</span>
-          </Field>
-        </section>
-
-        <fieldset>
-          <legend className="label">Resultado del control</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {[['coincide_venta_stock', 'Coincide venta y stock'], ['coincide_venta_dinero', 'Coincide venta y dinero rendido'], ['coincide_sobrante', 'Coincide stock sobrante'], ['diferencias_detectadas', 'Diferencias detectadas']].map(([k, l]) => (
-              <label key={k} className={`flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl px-3 text-sm ${checks[k] ? (k === 'diferencias_detectadas' ? 'bg-rose-500/10 text-rose-200' : 'bg-brand-400/10 text-brand-200') : 'bg-white/[0.03] text-slate-300'}`}>
-                <input type="checkbox" className="h-4 w-4 accent-teal-400" checked={checks[k]} onChange={(e) => setChecks({ ...checks, [k]: e.target.checked })} />{l}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        <details className="rounded-2xl border border-white/[0.07] p-3" open={counted.length > 0}>
-          <summary className="cursor-pointer text-sm font-medium text-white">Conteo físico (opcional){counted.length > 0 && <span className="ml-2 text-xs text-slate-400">{counted.length} contados · diferencia {difStock > 0 ? '+' : ''}{difStock} u.</span>}</summary>
-          <p className="mt-1 text-xs text-slate-500">Se compara contra el stock actual del sistema. Dejá vacío lo que no contaste.</p>
-          <input className="input mt-2" placeholder="Buscar producto" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar producto a contar" />
-          <ul className="scroll-area mt-2 max-h-72 divide-y divide-white/[0.05]">
-            {products.map((p) => {
-              const v = conteo[p.product_id];
-              const d = v === undefined || v === '' ? null : Number(v) - p.stock_actual;
-              return (
-                <li key={p.product_id} className="flex items-center gap-2 py-1.5">
-                  <div className="min-w-0 flex-1"><p className="truncate text-sm text-white">{p.nombre_producto}</p><p className="num text-xs text-slate-500">{p.sku} · sistema {fmtNum(p.stock_actual)}</p></div>
-                  {d !== null && <span className={`num w-12 shrink-0 text-right text-xs ${d ? 'text-rose-300' : 'text-emerald-300'}`}>{d > 0 ? '+' : ''}{d}</span>}
-                  <input className="input num h-10 w-20 shrink-0 text-right" type="number" min="0" inputMode="numeric" placeholder="—" value={v ?? ''}
-                    onChange={(e) => setConteo({ ...conteo, [p.product_id]: e.target.value })} aria-label={`Stock físico ${p.nombre_producto}`} />
-                </li>
-              );
-            })}
-          </ul>
-        </details>
-
-        <fieldset>
-          <legend className="label">Resolución</legend>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup">
-            {RESULTADOS.map((o) => (
-              <button key={o.key} type="button" role="radio" aria-checked={resultado === o.key} onClick={() => setResultado(o.key)}
-                className={`min-h-[44px] rounded-xl px-3 text-sm font-medium transition-colors ${resultado === o.key ? 'bg-white text-ink-950' : 'bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]'}`}>{o.label}</button>
-            ))}
-          </div>
-        </fieldset>
-
-        <Field label={`Observaciones${needsObs ? ' (obligatorias)' : ''}`}>
-          <textarea className="input min-h-[96px]" maxLength={2000} required={needsObs} value={obs} onChange={(e) => setObs(e.target.value)}
-            placeholder={needsObs ? 'Detallá las diferencias y cómo se resuelven' : 'Comentarios de la revisión'} />
-        </Field>
-      </form>
-    </Modal>
-  );
-}

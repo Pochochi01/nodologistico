@@ -7,6 +7,7 @@ import {
   assertPosScope, createSale, customerBalance, generateAuthCode, openSessionFor, priceSale, voidSale,
 } from '../services/pos.js';
 import { EFFECTIVE_PRICES_SQL } from '../services/pricing.js';
+import { sessionSummary } from '../services/cashSession.js';
 import { applySearch } from '../utils/search.js';
 
 const posFilter = (req, alias = 'pos') => (req.user.rol === 'PUNTO_VENTA' ? { sql: ` AND ${alias}.id = ?`, params: [req.user.point_of_sale_id] } : { sql: '', params: [] });
@@ -66,16 +67,7 @@ export async function openRegister(req, res) {
   res.status(201).json({ session_id: id });
 }
 
-/** Resumen de la sesión: totales por método y efectivo esperado (inicial + efectivo cobrado − devuelto). */
-async function sessionSummary(conn, sessionId) {
-  const [[s]] = await conn.query('SELECT * FROM cash_sessions WHERE id = ?', [sessionId]);
-  const [porMetodo] = await conn.query(
-    `SELECT metodo, concepto, COUNT(*) AS operaciones, SUM(monto) AS monto FROM payments WHERE session_id = ? GROUP BY metodo, concepto ORDER BY metodo`, [sessionId]);
-  const [[ventas]] = await conn.query(
-    `SELECT COUNT(*) AS cantidad, COALESCE(SUM(total),0) AS total, COALESCE(SUM(condicion <> 'CONTADO'),0) AS a_cuenta FROM sales WHERE session_id = ?`, [sessionId]);
-  const efectivo = porMetodo.filter((p) => p.metodo === 'EFECTIVO').reduce((a, p) => a + Number(p.monto), 0);
-  return { ...s, porMetodo, ventas, efectivo_esperado: round2(Number(s.monto_inicial) + efectivo) };
-}
+// Session summary and every cash figure: services/cashSession.js (single formula, expenses included)
 
 export async function currentSession(req, res) {
   const summary = await withTransaction(async (conn) => {
@@ -95,11 +87,12 @@ export async function closeRegister(req, res) {
   const out = await withTransaction(async (conn) => {
     const { session } = await openSessionFor(conn, req, Number(req.params.id));
     const sum = await sessionSummary(conn, session.id);
-    await conn.query('UPDATE cash_sessions SET cerrada_por = ?, cerrada_at = NOW(), efectivo_esperado = ?, efectivo_declarado = ? WHERE id = ?',
-      [req.user.id, sum.efectivo_esperado, declarado, session.id]);
+    // Expected cash already discounts the session's operating expenses (snapshot stored at closing)
+    await conn.query('UPDATE cash_sessions SET cerrada_por = ?, cerrada_at = NOW(), efectivo_esperado = ?, efectivo_declarado = ?, total_gastos = ? WHERE id = ?',
+      [req.user.id, sum.efectivo_esperado, declarado, sum.gastos.total, session.id]);
     const diferencia = round2(declarado - sum.efectivo_esperado);
     await audit(conn, req, { entidad: 'cash_session', entidadId: session.id, accion: 'CIERRE', estadoAnterior: 'ABIERTA', estadoNuevo: 'CERRADA',
-      valorNuevo: { efectivo_esperado: sum.efectivo_esperado, efectivo_declarado: declarado, diferencia } });
+      valorNuevo: { efectivo_esperado: sum.efectivo_esperado, efectivo_declarado: declarado, total_gastos: sum.gastos.total, diferencia } });
     return { ...sum, efectivo_declarado: declarado, diferencia };
   });
   emitSale(req, { type: 'register' });
