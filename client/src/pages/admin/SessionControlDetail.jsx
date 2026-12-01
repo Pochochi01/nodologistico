@@ -9,7 +9,7 @@ import { fmtDateTime, fmtMoney, fmtNum } from '../../utils/format';
 import { smartFilter } from '../../utils/search';
 import { SALE_ESTADOS, SaleDetail } from '../pos/Sales';
 import { ReceiptViewer } from '../pos/CashExpenses';
-import { RESULTADOS, RESULTADO_LABEL, SessionBadge } from './controlShared';
+import { RESULTADOS, RESULTADO_LABEL, SessionBadge, debugControl } from './controlShared';
 import { AuditTrail, Check, Mini } from './PosControlDetail';
 
 const METODO = { EFECTIVO: 'Efectivo', TARJETA: 'Tarjeta', TRANSFERENCIA: 'Transferencia', OTRO: 'Otro' };
@@ -21,7 +21,13 @@ const CONCEPTO = { VENTA: 'ventas', COBRANZA: 'cobranzas', DEVOLUCION: 'devoluci
  * Every administrator can register a review (POST /controls with cash_session_id).
  */
 export default function SessionControlDetail() {
+  // key = session id: moving from one cash session to another remounts the page, so no state (open review modal,
+  // amounts typed, selected receipt…) can ever keep pointing to the previous session.
   const { id } = useParams();
+  return <SessionControlView key={id} id={id} />;
+}
+
+function SessionControlView({ id }) {
   const { user } = useAuth();
   const { data, loading, error, reload } = useApi(`/controls/sessions/${id}`);
   const sales = useApi('/sales', { params: { session_id: id } });
@@ -34,6 +40,7 @@ export default function SessionControlDetail() {
   if (loading && !data) return <Loading />;
   if (error && !data) return <ErrorBox error={error} />;
   const s = data.sesion;
+  debugControl('detalle de caja', { caja_seleccionada: Number(id), recibida: s.id, estado: s.estado, abierta: !s.cerrada_at });
   const cerrada = Boolean(s.cerrada_at);
   const bad = Math.abs(s.diferencia || 0) >= 0.01;
 
@@ -44,7 +51,7 @@ export default function SessionControlDetail() {
         actions={(
           <>
             <Link to={`/app/control-operativo/${s.point_of_sale_id}`} className="btn-ghost">Ver punto de venta</Link>
-            {cerrada && <button type="button" className="btn-primary" onClick={() => setReview(true)}><Icon name="check" />Revisar caja</button>}
+            <button type="button" className="btn-primary" onClick={() => setReview(true)}><Icon name="check" />{cerrada ? 'Revisar caja' : 'Arqueo de caja abierta'}</button>
           </>
         )} />
 
@@ -52,7 +59,8 @@ export default function SessionControlDetail() {
         <SessionBadge estado={s.estado} />
         {s.revisor && <span className="text-slate-400">Última revisión: {s.revisor} · {fmtDateTime(s.fecha_revision)}</span>}
         {s.rendida_por_periodo && !s.revisor && <span className="text-slate-400">Rendida por una revisión por período anterior</span>}
-        {!cerrada && <span className="text-amber-200">La caja sigue abierta: se podrá revisar cuando se cierre.</span>}
+        {!cerrada && <span className="text-sky-200">Caja activa: podés hacer un arqueo parcial ahora; la revisión final se hace después del cierre.</span>}
+        {cerrada && s.revision_parcial && <span className="text-amber-200">Tiene un arqueo parcial hecho con la caja abierta: falta la revisión final.</span>}
       </div>
 
       <div className="grid gap-3 lg:grid-cols-3">
@@ -127,12 +135,13 @@ export default function SessionControlDetail() {
 
       <section className="mt-6">
         <h2 className="mb-2 text-base font-semibold text-white">Revisiones de esta caja</h2>
-        {!data.historial.length ? <Empty icon="check" title="Sin revisiones">{cerrada ? 'Esta caja todavía no fue revisada.' : 'La caja está abierta.'}</Empty> : (
+        {!data.historial.length ? <Empty icon="check" title="Sin revisiones">{cerrada ? 'Esta caja todavía no fue revisada.' : 'La caja está abierta: todavía no tiene arqueos.'}</Empty> : (
           <ol className="space-y-2">
             {data.historial.map((h) => (
               <li key={h.id} className="card p-3 sm:p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm text-white"><span className="font-medium">{fmtDateTime(h.fecha_revision)}</span> · {h.administrador}</p>
+                  <p className="text-sm text-white"><span className="font-medium">{fmtDateTime(h.fecha_revision)}</span> · {h.administrador}
+                    {h.parcial && <span className="ml-2 text-xs text-sky-300">arqueo parcial (caja abierta)</span>}</p>
                   <Badge tone={RESULTADO_LABEL[h.resultado].tone}>{RESULTADO_LABEL[h.resultado].label}</Badge>
                 </div>
                 <p className="mt-1 text-xs text-slate-400">Esperada {fmtMoney(h.recaudacion_esperada)} · informada {fmtMoney(h.recaudacion_informada)} · diferencia {fmtMoney(h.diferencia_monto)}{h.total_gastos > 0 ? ` · gastos ${fmtMoney(h.total_gastos)}` : ''}</p>
@@ -164,10 +173,12 @@ const Row = ({ k, v }) => (
 /** Review of THIS cash session. Server-side snapshot; date, time and administrator are stamped by the server. */
 function SessionReview({ data, user, onClose, onSaved }) {
   const s = data.sesion;
+  const abierta = !s.cerrada_at;
   const [checks, setChecks] = useState({ coincide_venta_stock: false, coincide_venta_dinero: false, coincide_sobrante: false, diferencias_detectadas: false });
   const [resultado, setResultado] = useState('');
   const [obs, setObs] = useState('');
-  const [informada, setInformada] = useState(String(s.recaudacion_declarada ?? ''));
+  // Open session: no closing yet → the counted collection is typed by the reviewer (empty on purpose)
+  const [informada, setInformada] = useState(abierta ? '' : String(s.recaudacion_declarada ?? ''));
   const [conteo, setConteo] = useState({});
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
@@ -182,15 +193,20 @@ function SessionReview({ data, user, onClose, onSaved }) {
 
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setErr(null);
+    // The review ALWAYS uses the session of this screen (s.id from the server), and sends the state it displayed so the
+    // server rejects it if the session was closed meanwhile (never saved over figures nobody saw).
+    const payload = { cash_session_id: s.id, caja_abierta: abierta };
+    debugControl('revisión: enviando', { caja_seleccionada: s.id, caja_abierta: abierta, resultado });
     try {
-      await api.post('/controls', {
-        cash_session_id: s.id, resultado, observaciones: obs, ...checks,
+      const res = await api.post('/controls', {
+        ...payload, resultado, observaciones: obs, ...checks,
         recaudacion_informada: informada === '' ? undefined : Number(informada),
         conteo: counted.map((p) => ({ product_id: p.product_id, stock_fisico: Number(conteo[p.product_id]) })),
       });
-      toast(`Caja #${s.id}: ${RESULTADO_LABEL[resultado].label}`);
+      debugControl('revisión: respuesta', res.data);
+      toast(`Caja #${s.id}: ${abierta ? 'arqueo parcial' : RESULTADO_LABEL[resultado].label}`);
       onSaved();
-    } catch (e2) { setErr(e2); } finally { setBusy(false); }
+    } catch (e2) { debugControl('revisión: error', { status: e2.status, message: e2.message }); setErr(e2); } finally { setBusy(false); }
   };
 
   const footer = (
@@ -199,26 +215,27 @@ function SessionReview({ data, user, onClose, onSaved }) {
       <div className="flex items-center gap-2">
         <p className="min-w-0 flex-1 text-xs text-slate-400">{detected ? <span className="text-rose-300">Con diferencias{needsObs ? ' · requiere observaciones' : ''}</span> : 'Sin diferencias calculadas'}</p>
         <button type="button" className="btn-ghost" onClick={onClose}>Cancelar</button>
-        <button type="submit" form="session-review" className="btn-primary" disabled={busy || !resultado || (needsObs && !obs.trim())}>{busy ? <Spinner /> : 'Registrar revisión'}</button>
+        <button type="submit" form="session-review" className="btn-primary" disabled={busy || !resultado || (needsObs && !obs.trim()) || (abierta && informada === '')}>{busy ? <Spinner /> : 'Registrar revisión'}</button>
       </div>
     </div>
   );
 
   return (
-    <Modal open onClose={onClose} title={`Revisar caja #${s.id}`} subtitle={`${s.pos_codigo} · ${s.caja} · ${fmtDateTime(s.abierta_at)} → ${fmtDateTime(s.cerrada_at)}`} wide full footer={footer}>
+    <Modal open onClose={onClose} title={abierta ? `Arqueo de caja #${s.id}` : `Revisar caja #${s.id}`} subtitle={`${s.pos_codigo} · ${s.caja} · ${fmtDateTime(s.abierta_at)} → ${abierta ? 'abierta' : fmtDateTime(s.cerrada_at)}`} wide full footer={footer}>
       <form id="session-review" onSubmit={submit} className="space-y-4">
         <div className="grid grid-cols-2 gap-3">
           <Field label="Fecha de revisión"><input className="input" value={new Date().toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })} disabled /></Field>
           <Field label="Administrador"><input className="input" value={user.nombre} disabled /></Field>
         </div>
         <p className="-mt-2 text-xs text-slate-500">Se revisa solo esta caja: sus ventas, cobros y gastos. La fecha, la hora y el administrador los registra el servidor.</p>
+        {abierta && <p className="rounded-xl bg-sky-400/10 px-3 py-2 text-sm text-sky-100">La caja está abierta: esto es un <b>arqueo parcial</b> con las cifras de este momento. Queda en el historial, pero la caja vuelve a quedar pendiente al cerrarse y necesita su revisión final.</p>}
 
         <section className="grid gap-2 sm:grid-cols-4">
           <Mini k="Ventas" v={fmtMoney(s.ventas_total)} hint={`${fmtNum(s.ventas_cantidad)} ventas`} />
           <Mini k="Gastos" v={`− ${fmtMoney(s.gastos_total)}`} />
           <Mini k="Recaudación esperada" v={fmtMoney(s.recaudacion_esperada)} hint="cobrado − gastos" />
-          <Field label="Recaudación rendida">
-            <input className="input num" type="number" step="0.01" inputMode="decimal" value={informada} onChange={(e) => setInformada(e.target.value)} />
+          <Field label={abierta ? 'Recaudación contada (arqueo)' : 'Recaudación rendida'}>
+            <input className="input num" type="number" step="0.01" inputMode="decimal" required={abierta} value={informada} onChange={(e) => setInformada(e.target.value)} placeholder={abierta ? 'Obligatorio' : ''} />
             <span className={`mt-1 block text-xs ${Math.abs(difMonto) >= 0.01 ? 'text-rose-300' : 'text-slate-500'}`}>Diferencia {difMonto > 0 ? '+' : ''}{fmtMoney(difMonto)}</span>
           </Field>
         </section>

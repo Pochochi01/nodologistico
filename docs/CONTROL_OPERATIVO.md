@@ -5,6 +5,19 @@
 > dinero, faltantes, sobrantes, gastos ni diferencias de otras cajas. Se agregan los **gastos de caja**.
 > Acceso: **todos los administradores** (ámbito SUPER_ADMIN / ADMIN_COMPLEJO), sin depender del rol configurable.
 
+## Caja activa: arqueo parcial (versión 017)
+
+- La caja **abierta** se puede revisar: es un **arqueo parcial** con las cifras de ese momento. Exige la recaudación
+  contada y se guarda con `pos_controls.sesion_abierta = 1`.
+- Un arqueo parcial queda en el historial pero **nunca da por rendida la caja**: al cerrarse vuelve a quedar
+  *Pendiente* (con la marca "arqueo parcial") hasta su revisión final (`sesion_abierta = 0`).
+- Las cajas abiertas se listan **siempre**, sin importar el filtro de fechas (antes podían quedar fuera por el filtro
+  "desde" o por diferencias de zona horaria entre el navegador y la base).
+- El cliente envía `caja_abierta` (el estado que mostró); si la caja cambió mientras se revisaba, la API responde 409
+  y no guarda nada sobre cifras que nadie vio.
+- Depuración temporal: `DEBUG_CONTROL=1` en `server/.env` (log `server/logs/app-*.log`, nivel `debug`) y en el
+  navegador `localStorage.setItem('nl_debug_control', '1')`. Quitar una vez validado en producción.
+
 ## Cifras de una caja (servicio único `server/src/services/cashSession.js`)
 
 | Cifra | Fórmula |

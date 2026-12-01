@@ -1832,7 +1832,7 @@ test('Control operativo por caja: 3 sesiones el mismo día independientes, sin a
   assert.equal((await call('POST', '/controls', 'admSur', { cash_session_id: ids[0].id, resultado: 'APROBADO' })).s, 404, 'other complex');
   assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 0 })).s, 201);
   const openId = (await call('GET', `/registers/${reg.id}/session`, 'pv1')).j.id;
-  assert.equal((await call('POST', '/controls', 'adm', { cash_session_id: openId, resultado: 'APROBADO' })).s, 409, 'open session');
+  assert.equal((await call('POST', '/controls', 'adm', { cash_session_id: openId, resultado: 'APROBADO' })).s, 400, 'open session: counted collection required');
   assert.equal((await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: 0 })).s, 200);
 
   const r1 = await call('POST', '/controls', 'adm', { cash_session_id: ids[0].id, resultado: 'APROBADO', coincide_venta_dinero: true });
@@ -1890,4 +1890,59 @@ test('Control operativo por caja: 3 sesiones el mismo día independientes, sin a
   assert.equal((await fetch(`${B}/controls/reports/cajas?format=csv`, { headers: { Authorization: `Bearer ${tk.pv1}` } })).status, 403);
   // Sales tab: filter by session
   assert.ok((await call('GET', `/sales?session_id=${ids[0].id}`, 'adm')).j.every((s) => 'unidades' in s));
+});
+
+test('Caja activa: arqueo de la caja abierta A → B → C, sin reutilizar IDs, revisión final tras el cierre y caja histórica intacta', async () => {
+  const reg = (await call('GET', '/registers', 'pv1')).j[0];
+  const session = async () => (await call('GET', `/registers/${reg.id}/session`, 'pv1')).j;
+  if (reg.session_id) { const s0 = await session(); await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: Math.max(0, s0.efectivo_esperado) }); }
+  const seen = [];
+  let previous = null;
+  for (const name of ['A', 'B', 'C']) {
+    assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 100 })).s, 201);
+    const active = await session();
+    assert.ok(!seen.includes(active.id), `caja ${name}: new id, never a closed one`);
+    seen.push(active.id);
+    // The active session is listed even with a period that does not include its opening date
+    const grid = (await call('GET', '/controls/sessions?desde=2020-01-01&hasta=2020-01-02', 'adm')).j.rows;
+    const row = grid.find((r) => r.id === active.id);
+    assert.ok(row, `caja ${name}: the active session is always listed`);
+    assert.equal(row.estado, 'ABIERTA');
+    assert.ok(!grid.some((r) => r.id === previous), 'the previous (closed, out of period) session is not listed');
+    // Review of the ACTIVE session (partial count): works on exactly this session
+    assert.equal((await call('POST', '/controls', 'adm', { cash_session_id: active.id, resultado: 'PENDIENTE_REVISION' })).s, 400, 'counted collection required');
+    const rev = await call('POST', '/controls', 'adm', { cash_session_id: active.id, caja_abierta: true, resultado: 'APROBADO', recaudacion_informada: 0 });
+    assert.equal(rev.s, 201, `caja ${name}: ${JSON.stringify(rev.j)}`);
+    assert.equal(rev.j.cash_session_id, active.id);
+    assert.equal(rev.j.parcial, true);
+    const ctrl = await one('SELECT cash_session_id FROM pos_controls WHERE id = ?', [rev.j.id]);
+    assert.equal(ctrl.cash_session_id, active.id, 'stored on the active session');
+    // Stale view: the client says "closed" but it is open → 409, nothing saved
+    assert.equal((await call('POST', '/controls', 'adm', { cash_session_id: active.id, caja_abierta: false, resultado: 'APROBADO', recaudacion_informada: 0 })).s, 409);
+    assert.equal((await call('GET', `/controls/sessions/${active.id}`, 'adm')).j.sesion.estado, 'ABIERTA', 'an approved partial count does not settle an open session');
+    // Close: the partial review does not settle it → PENDIENTE with revision_parcial; the final review does
+    assert.equal((await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: 100 })).s, 200);
+    let d = (await call('GET', `/controls/sessions/${active.id}`, 'adm')).j.sesion;
+    assert.equal(d.estado, 'PENDIENTE'); assert.equal(d.revision_parcial, true);
+    assert.equal((await call('POST', '/controls', 'adm', { cash_session_id: active.id, caja_abierta: true, resultado: 'APROBADO' })).s, 409, 'closed meanwhile');
+    assert.equal((await call('POST', '/controls', 'adm', { cash_session_id: active.id, caja_abierta: false, resultado: 'APROBADO' })).s, 201);
+    d = (await call('GET', `/controls/sessions/${active.id}`, 'adm')).j;
+    assert.equal(d.sesion.estado, 'APROBADO'); assert.equal(d.sesion.revision_final, true);
+    assert.deepEqual(d.historial.map((h) => h.parcial), [false, true], 'history keeps the partial count and the final review');
+    previous = active.id;
+  }
+  // Case 4: reviewing a historical session while another one is active does not touch the active one
+  assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 0 })).s, 201);
+  const activeD = await session();
+  const hist = await call('POST', '/controls', 'adm', { cash_session_id: seen[0], caja_abierta: false, resultado: 'OBSERVADO', observaciones: 'Re-revisión histórica' });
+  assert.equal(hist.s, 201);
+  assert.equal(hist.j.cash_session_id, seen[0]);
+  const rows = (await call('GET', '/controls/sessions', 'adm')).j.rows;
+  assert.equal(rows.find((r) => r.id === seen[0]).estado, 'OBSERVADO');
+  assert.equal(rows.find((r) => r.id === activeD.id).estado, 'ABIERTA');
+  assert.equal(rows.find((r) => r.id === activeD.id).revisiones, 0, 'the active session got no review');
+  assert.equal(rows.find((r) => r.id === seen[1]).estado, 'APROBADO', 'other historical sessions unchanged');
+  const aud = (await call('GET', `/controls/${hist.j.id}/audit`, 'adm')).j[0];
+  assert.equal(aud.estado_anterior, 'APROBADO'); assert.equal(aud.estado_nuevo, 'OBSERVADO');
+  assert.equal((await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: 0 })).s, 200);
 });

@@ -31,9 +31,22 @@ export const SESSION_STATE = {
   APROBADO: { label: 'Aprobada', tone: 'emerald' },
   OBSERVADO: { label: 'Observada', tone: 'amber' },
   RECHAZADO: { label: 'Rechazada', tone: 'rose' },
-  ABIERTA: { label: 'Abierta', tone: 'slate' },
+  ABIERTA: { label: 'Abierta (activa)', tone: 'sky' },
 };
-export const SessionBadge = ({ estado }) => <Badge tone={SESSION_STATE[estado]?.tone}>{SESSION_STATE[estado]?.label || estado}</Badge>;
+export const SessionBadge = ({ estado, parcial = false }) => (
+  <Badge tone={SESSION_STATE[estado]?.tone}>{SESSION_STATE[estado]?.label || estado}{parcial ? ' · arqueo parcial' : ''}</Badge>
+);
+
+/**
+ * TEMPORARY debugging of the cash session selection / review. Enable in the browser console with
+ *   localStorage.setItem('nl_debug_control', '1')   (and remove it to disable). Server side: DEBUG_CONTROL=1.
+ */
+export function debugControl(msg, data) {
+  let on = false;
+  try { on = localStorage.getItem('nl_debug_control') === '1'; } catch { /* storage blocked */ }
+  // eslint-disable-next-line no-console
+  if (on) console.debug(`[control] ${msg}`, data);
+}
 export const RENDICION = { PENDIENTE: { label: 'Pendiente de rendir', tone: 'amber' }, AL_DIA: { label: 'Al día', tone: 'emerald' } };
 /** Traffic light: green = no differences, yellow = pending review, red = differences detected. */
 export const SEMAFORO = {

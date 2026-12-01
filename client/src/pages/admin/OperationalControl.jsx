@@ -5,7 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import Icon from '../../components/Icon';
 import { Badge, Empty, ErrorBox, Field, Loading, PageHeader } from '../../components/ui';
 import { fmtDateTime, fmtMoney, fmtNum } from '../../utils/format';
-import { ALERT_TONE, ReportsButton, SESSION_STATE, SessionBadge, defaultPeriod } from './controlShared';
+import { ALERT_TONE, ReportsButton, SESSION_STATE, SessionBadge, debugControl, defaultPeriod } from './controlShared';
 
 const FILTERS = ['desde', 'hasta', 'point_of_sale_id', 'register_id', 'estado', 'vendedor_id'];
 
@@ -44,7 +44,8 @@ export default function OperationalControl() {
   const data = ov.data;
   const k = data?.kpis;
   const cajas = (data?.opciones.cajas || []).filter((c) => !f.point_of_sale_id || String(c.point_of_sale_id) === f.point_of_sale_id);
-  const openSession = (id) => nav(`/app/control-operativo/caja/${id}`);
+  const openSession = (id) => { debugControl('caja seleccionada en la grilla', { id }); nav(`/app/control-operativo/caja/${id}`); };
+  if (ss.data) debugControl('grilla de cajas', { activas: ss.data.rows.filter((r) => !r.cerrada_at).map((r) => r.id), filas: ss.data.rows.length });
 
   return (
     <>
@@ -130,7 +131,7 @@ export default function OperationalControl() {
                       <p className="truncate font-medium text-white">{r.pos_codigo} · {r.caja} <span className="num text-slate-500">#{r.id}</span></p>
                       <p className="truncate text-xs text-slate-500">{fmtDateTime(r.abierta_at)} → {r.cerrada_at ? fmtDateTime(r.cerrada_at) : 'abierta'}</p>
                     </div>
-                    <SessionBadge estado={r.estado} />
+                    <SessionBadge estado={r.estado} parcial={r.revision_parcial} />
                   </div>
                   <dl className="mt-2 grid grid-cols-3 gap-x-2 gap-y-1 text-xs">
                     <Cell k="Ventas" v={fmtMoney(r.ventas_total)} /><Cell k="Gastos" v={fmtMoney(r.gastos_total)} /><Cell k="Esperada" v={fmtMoney(r.recaudacion_esperada)} />
@@ -163,7 +164,7 @@ export default function OperationalControl() {
                     <td className="num text-right">{fmtMoney(r.recaudacion_esperada)}</td>
                     <td className="num text-right">{r.recaudacion_declarada === null ? '—' : fmtMoney(r.recaudacion_declarada)}</td>
                     <td className={`num text-right ${Math.abs(r.diferencia || 0) >= 0.01 ? 'font-semibold text-rose-300' : 'text-slate-500'}`}>{r.diferencia === null ? '—' : `${r.diferencia > 0 ? '+' : ''}${fmtMoney(r.diferencia)}`}</td>
-                    <td><SessionBadge estado={r.estado} /></td>
+                    <td><SessionBadge estado={r.estado} parcial={r.revision_parcial} /></td>
                     <td className="max-w-[150px] text-xs text-slate-400">{r.revisor ? <>{r.revisor}<span className="block text-slate-500">{fmtDateTime(r.fecha_revision)}</span></> : r.rendida_por_periodo ? <span className="whitespace-nowrap">Por período</span> : '—'}</td>
                   </tr>
                 ))}

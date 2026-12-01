@@ -2,6 +2,13 @@ import { HttpError } from '../utils/http.js';
 import { round2 } from '../utils/items.js';
 import { audit } from './audit.js';
 import { sessionTotals } from './cashSession.js';
+import { logEvent } from '../utils/logger.js';
+
+/**
+ * TEMPORARY debugging of the operational control (cash session selection / review). Enabled with DEBUG_CONTROL=1
+ * in server/.env; writes to server/logs/app-YYYY-MM-DD.log (level "debug"). Remove once validated in production.
+ */
+export const debugControl = (msg, data) => { if (process.env.DEBUG_CONTROL === '1') logEvent('debug', `[control] ${msg}`, data); };
 
 /**
  * Control operativo y rendición de puntos de venta.
@@ -40,14 +47,21 @@ export function parsePeriod(q = {}) {
 const byPos = (rows) => new Map(rows.map((r) => [r.point_of_sale_id, r]));
 
 /** Latest review of each cash session (state of the session). */
-export const LATEST_BY_SESSION = `(SELECT c.cash_session_id, c.id, c.resultado, c.user_id, c.fecha_revision FROM pos_controls c
+export const LATEST_BY_SESSION = `(SELECT c.cash_session_id, c.id, c.resultado, c.user_id, c.fecha_revision, c.sesion_abierta FROM pos_controls c
   JOIN (SELECT cash_session_id, MAX(id) AS id FROM pos_controls WHERE cash_session_id IS NOT NULL GROUP BY cash_session_id) m ON m.id = c.id)`;
 /** Reviews by PERIOD approved before version 016 (compatibility): they settle the sessions closed up to periodo_hasta. */
 export const LEGACY_APPROVED = `(SELECT point_of_sale_id, MAX(periodo_hasta) AS hasta FROM pos_controls
   WHERE cash_session_id IS NULL AND resultado = 'APROBADO' GROUP BY point_of_sale_id)`;
 /** A session is settled when its latest review is APPROVED (or a legacy approved period covers its closing). */
-// COALESCE: without a review ls.resultado is NULL and NOT (NULL) would silently drop the session (three-valued logic)
-export const SETTLED = `(COALESCE(ls.resultado, '') = 'APROBADO' OR COALESCE(cs.cerrada_at IS NOT NULL AND la.hasta IS NOT NULL AND cs.cerrada_at < la.hasta + INTERVAL 1 DAY, 0))`;
+/**
+ * A review is FINAL when it was registered on a CLOSED session (pos_controls.sesion_abierta = 0, migration 017).
+ * A review of an OPEN session (the active cash register) is a partial count ("arqueo"): it is kept in the history but
+ * it never settles the session, because sales and expenses can still be added afterwards. The flag is stored explicitly
+ * (not derived from timestamps: 1-second resolution cannot order a count and a closing in the same second).
+ */
+export const FINAL_REVIEW = 'COALESCE(cs.cerrada_at IS NOT NULL AND ls.sesion_abierta = 0, 0)';
+// COALESCE: without a review ls.* is NULL and NOT (NULL) would silently drop the session (three-valued logic)
+export const SETTLED = `((COALESCE(ls.resultado, '') = 'APROBADO' AND ${FINAL_REVIEW}) OR COALESCE(cs.cerrada_at IS NOT NULL AND la.hasta IS NOT NULL AND cs.cerrada_at < la.hasta + INTERVAL 1 DAY, 0))`;
 const n = (v) => Number(v) || 0;
 
 /**
@@ -121,7 +135,7 @@ export async function posMetrics(db, complexId, { desde, hasta, posId = null, ve
       `SELECT pos.id AS point_of_sale_id,
               GREATEST(COALESCE((SELECT MAX(DATE(cs.cerrada_at)) FROM cash_sessions cs JOIN cash_registers r ON r.id = cs.register_id
                                   JOIN ${LATEST_BY_SESSION} ls ON ls.cash_session_id = cs.id
-                                 WHERE r.point_of_sale_id = pos.id AND ls.resultado = 'APROBADO'), '1000-01-01'),
+                                 WHERE r.point_of_sale_id = pos.id AND ls.resultado = 'APROBADO' AND ${FINAL_REVIEW}), '1000-01-01'),
                        COALESCE((SELECT hasta FROM ${LEGACY_APPROVED} la WHERE la.point_of_sale_id = pos.id), '1000-01-01')) AS hasta
          FROM points_of_sale pos WHERE pos.complex_id = ?${posSql}`, [complexId, ...posP]),
     // Closed sessions without any review (they must be reviewed one by one)
@@ -130,7 +144,7 @@ export async function posMetrics(db, complexId, { desde, hasta, posId = null, ve
          JOIN points_of_sale pos ON pos.id = r.point_of_sale_id
          LEFT JOIN ${LATEST_BY_SESSION} ls ON ls.cash_session_id = cs.id
          LEFT JOIN ${LEGACY_APPROVED} la ON la.point_of_sale_id = r.point_of_sale_id
-        WHERE pos.complex_id = ? AND cs.cerrada_at IS NOT NULL AND ls.id IS NULL AND NOT ${SETTLED}${posSql}
+        WHERE pos.complex_id = ? AND cs.cerrada_at IS NOT NULL AND (ls.id IS NULL OR NOT ${FINAL_REVIEW}) AND NOT ${SETTLED}${posSql}
         GROUP BY r.point_of_sale_id`, [complexId, ...posP]),
   ]);
   const totals = await sessionTotals(db, closed.map((c) => c.id));
@@ -264,15 +278,16 @@ export const SESSION_STATES = ['ABIERTA', 'PENDIENTE', 'PENDIENTE_REVISION', 'AP
 export async function listSessions(db, complexId, { desde, hasta, posId = null, registerId = null, estado = null, sessionId = null, soloCerradas = false }) {
   const where = ['pos.complex_id = ?']; const params = [complexId];
   if (sessionId) { where.push('cs.id = ?'); params.push(sessionId); } else {
-    where.push('cs.abierta_at >= ? AND cs.abierta_at < ? + INTERVAL 1 DAY'); params.push(desde, hasta);
+    // The ACTIVE (open) sessions are always listed: they must be reviewable even if they were opened before "desde"
+    // or the client date differs from the database date (time zones). Closed ones: opened within the period.
+    where.push('((cs.abierta_at >= ? AND cs.abierta_at < ? + INTERVAL 1 DAY) OR cs.cerrada_at IS NULL)'); params.push(desde, hasta);
   }
   if (posId) { where.push('r.point_of_sale_id = ?'); params.push(posId); }
   if (registerId) { where.push('r.id = ?'); params.push(registerId); }
   if (soloCerradas) where.push('cs.cerrada_at IS NOT NULL');
-  const [rows] = await db.query(
-    `SELECT cs.id, cs.register_id, r.codigo AS caja_codigo, r.nombre AS caja, r.point_of_sale_id, pos.codigo AS pos_codigo, pos.nombre AS punto_venta,
+  const sql = `SELECT cs.id, cs.register_id, r.codigo AS caja_codigo, r.nombre AS caja, r.point_of_sale_id, pos.codigo AS pos_codigo, pos.nombre AS punto_venta,
             cs.abierta_at, cs.cerrada_at, ua.nombre AS abierta_por, uc.nombre AS cerrada_por,
-            ls.id AS control_id, ls.resultado, ls.fecha_revision, ur.nombre AS revisor,
+            ls.id AS control_id, ls.resultado, ls.fecha_revision, ur.nombre AS revisor, ${FINAL_REVIEW} AS revision_final,
             (la.hasta IS NOT NULL AND cs.cerrada_at IS NOT NULL AND cs.cerrada_at < la.hasta + INTERVAL 1 DAY) AS rendida_por_periodo,
             (SELECT COUNT(*) FROM pos_controls pc WHERE pc.cash_session_id = cs.id) AS revisiones
        FROM cash_sessions cs JOIN cash_registers r ON r.id = cs.register_id JOIN points_of_sale pos ON pos.id = r.point_of_sale_id
@@ -280,11 +295,17 @@ export async function listSessions(db, complexId, { desde, hasta, posId = null, 
        LEFT JOIN ${LATEST_BY_SESSION} ls ON ls.cash_session_id = cs.id LEFT JOIN users ur ON ur.id = ls.user_id
        LEFT JOIN ${LEGACY_APPROVED} la ON la.point_of_sale_id = r.point_of_sale_id
       WHERE ${where.join(' AND ')}
-      ORDER BY cs.abierta_at DESC, cs.id DESC LIMIT 2000`, params);
+      ORDER BY (cs.cerrada_at IS NULL) DESC, cs.abierta_at DESC, cs.id DESC LIMIT 2000`;
+  const [rows] = await db.query(sql, params);
+  debugControl('listSessions', { sql: sql.replace(/\s+/g, ' ').slice(0, 600), params, filas: rows.length, abiertas: rows.filter((r) => !r.cerrada_at).map((r) => r.id) });
   const totals = await sessionTotals(db, rows.map((r) => r.id));
   const out = rows.map((r) => {
-    const st = !r.cerrada_at ? 'ABIERTA' : r.resultado || (r.rendida_por_periodo ? 'APROBADO' : 'PENDIENTE');
-    return { ...r, rendida_por_periodo: Boolean(r.rendida_por_periodo), revisiones: n(r.revisiones), estado: st, ...totals.get(r.id) };
+    const final = Boolean(n(r.revision_final));
+    // Open → ABIERTA (its partial reviews are informative). Closed → result of its latest FINAL review; a partial
+    // review made while it was open does not count: after closing it is PENDIENTE again (with revision_parcial).
+    const st = !r.cerrada_at ? 'ABIERTA' : (r.resultado && final) ? r.resultado : (r.rendida_por_periodo ? 'APROBADO' : 'PENDIENTE');
+    return { ...r, revision_final: final, revision_parcial: Boolean(r.control_id) && !final, rendida_por_periodo: Boolean(r.rendida_por_periodo),
+      revisiones: n(r.revisiones), estado: st, ...totals.get(r.id) };
   });
   return estado ? out.filter((r) => r.estado === estado) : out;
 }
@@ -298,7 +319,8 @@ export async function controlHistory(db, complexId, { posId = null, sessionId = 
   if (hasta) { where.push('c.fecha_revision < ? + INTERVAL 1 DAY'); params.push(hasta); }
   const [rows] = await db.query(
     `SELECT c.*, u.nombre AS administrador, pos.codigo AS pos_codigo, pos.nombre AS punto_venta,
-            r.nombre AS caja, cs.abierta_at AS caja_abierta_at, cs.cerrada_at AS caja_cerrada_at
+            r.nombre AS caja, cs.abierta_at AS caja_abierta_at, cs.cerrada_at AS caja_cerrada_at,
+            c.sesion_abierta AS parcial
        FROM pos_controls c JOIN users u ON u.id = c.user_id JOIN points_of_sale pos ON pos.id = c.point_of_sale_id
        LEFT JOIN cash_sessions cs ON cs.id = c.cash_session_id LEFT JOIN cash_registers r ON r.id = cs.register_id
       WHERE ${where.join(' AND ')} ORDER BY c.id DESC LIMIT 1000`, params);
@@ -311,7 +333,7 @@ export async function controlHistory(db, complexId, { posId = null, sessionId = 
   for (const it of items) { if (!byCtrl.has(it.control_id)) byCtrl.set(it.control_id, []); byCtrl.get(it.control_id).push(it); }
   return rows.map((r) => ({ ...r, coincide_venta_stock: Boolean(r.coincide_venta_stock), coincide_venta_dinero: Boolean(r.coincide_venta_dinero),
     coincide_sobrante: Boolean(r.coincide_sobrante), diferencias_detectadas: Boolean(r.diferencias_detectadas),
-    tipo: r.cash_session_id ? 'CAJA' : 'PERIODO', items: byCtrl.get(r.id) || [] }));
+    parcial: Boolean(Number(r.parcial)), tipo: r.cash_session_id ? 'CAJA' : 'PERIODO', items: byCtrl.get(r.id) || [] }));
 }
 
 /**
@@ -331,10 +353,16 @@ export async function createControl(conn, req, body) {
        FROM cash_sessions cs JOIN cash_registers r ON r.id = cs.register_id JOIN points_of_sale pos ON pos.id = r.point_of_sale_id
       WHERE cs.id = ? AND pos.complex_id = ? FOR UPDATE`, [sessionId, req.complexId]);
   if (!sess) throw new HttpError(404, 'Caja no encontrada en este complejo');
-  if (!sess.cerrada_at) throw new HttpError(409, 'La caja sigue abierta: solo se revisan cajas cerradas');
+  const abierta = !sess.cerrada_at;
+  debugControl('createControl: caja solicitada', { cash_session_id: sessionId, caja: sess.caja, abierta, cerrada_at: sess.cerrada_at, user: req.user.id });
+  // Optimistic check: the client sends the state it displayed. If the session was closed (or reopened figures changed)
+  // while the reviewer was looking at it, the review is rejected so it is never saved over figures nobody saw.
+  if (typeof body.caja_abierta === 'boolean' && body.caja_abierta !== abierta) {
+    throw new HttpError(409, abierta ? 'La caja sigue abierta: actualizá la pantalla' : 'La caja se cerró mientras la revisabas: revisá las cifras actualizadas');
+  }
   const posId = sess.point_of_sale_id;
   const [prev] = await listSessions(conn, req.complexId, { sessionId });
-  const t = prev; // figures of THIS session only
+  const t = prev; // figures of THIS session only (live for an open session, final for a closed one)
 
   // Physical count (optional): compared against the CURRENT system stock (the count is made now)
   const conteo = Array.isArray(body.conteo) ? body.conteo.filter((c) => c && c.stock_fisico !== '' && c.stock_fisico !== null && c.stock_fisico !== undefined) : [];
@@ -359,20 +387,22 @@ export async function createControl(conn, req, body) {
   const difStock = items.reduce((a, i) => a + (i.stock_fisico - i.stock_teorico), 0);
   const difStockAbs = items.reduce((a, i) => a + Math.abs(i.stock_fisico - i.stock_teorico), 0);
 
-  const informada = body.recaudacion_informada === '' || body.recaudacion_informada === undefined || body.recaudacion_informada === null
-    ? t.recaudacion_declarada : round2(body.recaudacion_informada);
+  const sinInformada = body.recaudacion_informada === '' || body.recaudacion_informada === undefined || body.recaudacion_informada === null;
+  // Open session: there is no declared closing yet → the reviewer must enter the collection counted now (arqueo)
+  if (abierta && sinInformada) throw new HttpError(400, 'Caja abierta: indique la recaudación contada en el arqueo');
+  const informada = sinInformada ? t.recaudacion_declarada : round2(body.recaudacion_informada);
   if (!Number.isFinite(informada)) throw new HttpError(400, 'La recaudación informada debe ser un importe válido');
   const difMonto = round2(informada - t.recaudacion_esperada);
   const detected = Boolean(body.diferencias_detectadas) || difStockAbs > 0 || Math.abs(difMonto) >= 0.01;
   if (body.resultado === 'APROBADO' && detected && !obs) throw new HttpError(400, 'Para aprobar con diferencias detectadas, justifique en observaciones');
 
   const [ins] = await conn.query(
-    `INSERT INTO pos_controls (complex_id, point_of_sale_id, cash_session_id, user_id, periodo_desde, periodo_hasta, resultado,
+    `INSERT INTO pos_controls (complex_id, point_of_sale_id, cash_session_id, sesion_abierta, user_id, periodo_desde, periodo_hasta, resultado,
        coincide_venta_stock, coincide_venta_dinero, coincide_sobrante, diferencias_detectadas,
        ventas_cantidad, ventas_total, unidades_vendidas, total_gastos, recaudacion_esperada, recaudacion_informada, diferencia_monto,
        stock_teorico, stock_fisico, diferencia_stock, observaciones)
-     VALUES (?,?,?,?,DATE(?),DATE(?),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [req.complexId, posId, sessionId, req.user.id, sess.abierta_at, sess.cerrada_at, body.resultado,
+     VALUES (?,?,?,?,?,DATE(?),DATE(COALESCE(?, NOW())),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, // open session (arqueo): period up to now
+    [req.complexId, posId, sessionId, abierta ? 1 : 0, req.user.id, sess.abierta_at, sess.cerrada_at, body.resultado,
       body.coincide_venta_stock ? 1 : 0, body.coincide_venta_dinero ? 1 : 0, body.coincide_sobrante ? 1 : 0, detected ? 1 : 0,
       t.ventas_cantidad, t.ventas_total, t.unidades, t.gastos_total, t.recaudacion_esperada, informada, difMonto,
       stockTeorico, stockFisico, difStock, obs || null]);
@@ -384,10 +414,13 @@ export async function createControl(conn, req, body) {
     entidad: 'pos_control', entidadId: ins.insertId, accion: 'REVISION',
     estadoAnterior: t.estado, estadoNuevo: body.resultado,
     valorNuevo: { cash_session_id: sessionId, point_of_sale_id: posId, caja: sess.caja, apertura: sess.abierta_at, cierre: sess.cerrada_at,
+      tipo: abierta ? 'ARQUEO_PARCIAL' : 'REVISION_FINAL',
       ventas: t.ventas_cantidad, ventas_total: t.ventas_total, gastos: t.gastos_total, recaudacion_esperada: t.recaudacion_esperada,
       recaudacion_informada: informada, diferencia_monto: difMonto, diferencia_stock: difStock, productos_contados: items.length,
       diferencias_detectadas: detected, observaciones: obs || null },
   });
-  return { id: ins.insertId, resultado: body.resultado, diferencia_monto: difMonto, diferencia_stock: difStock, diferencias_detectadas: detected,
-    punto_venta: { id: posId, codigo: sess.codigo, nombre: sess.nombre }, cash_session_id: sessionId };
+  const out = { id: ins.insertId, resultado: body.resultado, diferencia_monto: difMonto, diferencia_stock: difStock, diferencias_detectadas: detected,
+    punto_venta: { id: posId, codigo: sess.codigo, nombre: sess.nombre }, cash_session_id: sessionId, parcial: abierta };
+  debugControl('createControl: guardado', { control_id: ins.insertId, cash_session_id: sessionId, resultado: body.resultado, parcial: abierta, diferencia_monto: difMonto });
+  return out;
 }
