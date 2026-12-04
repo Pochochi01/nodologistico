@@ -3,7 +3,9 @@
 > **Versión 016 (2026-11-30):** la unidad de control es la **sesión de caja**. Cada caja cerrada se revisa por separado
 > (varias por día se listan y revisan de forma independiente) y sus cifras salen solo de esa sesión: no se arrastran
 > dinero, faltantes, sobrantes, gastos ni diferencias de otras cajas. Se agregan los **gastos de caja**.
-> Acceso: **todos los administradores** (ámbito SUPER_ADMIN / ADMIN_COMPLEJO), sin depender del rol configurable.
+> Acceso (019): por permiso — `rendiciones.ver` (ver) y `rendiciones.revisar` (registrar revisiones), asignables desde
+> Roles y permisos → "Control operativo". La 019 los otorgó a todos los roles de administrador; también pueden
+> asignarse a roles de depósito (el Encargado de Depósito lo ve en `/picking/control-operativo`).
 
 ## Caja activa: arqueo parcial (versión 017)
 
@@ -15,8 +17,6 @@
   "desde" o por diferencias de zona horaria entre el navegador y la base).
 - El cliente envía `caja_abierta` (el estado que mostró); si la caja cambió mientras se revisaba, la API responde 409
   y no guarda nada sobre cifras que nadie vio.
-- Depuración temporal: `DEBUG_CONTROL=1` en `server/.env` (log `server/logs/app-*.log`, nivel `debug`) y en el
-  navegador `localStorage.setItem('nl_debug_control', '1')`. Quitar una vez validado en producción.
 
 ## Cifras de una caja (servicio único `server/src/services/cashSession.js`)
 

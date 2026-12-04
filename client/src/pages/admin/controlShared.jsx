@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
 import Icon from '../../components/Icon';
 import { Badge, ErrorBox, Modal, Spinner } from '../../components/ui';
@@ -36,17 +37,6 @@ export const SESSION_STATE = {
 export const SessionBadge = ({ estado, parcial = false }) => (
   <Badge tone={SESSION_STATE[estado]?.tone}>{SESSION_STATE[estado]?.label || estado}{parcial ? ' · arqueo parcial' : ''}</Badge>
 );
-
-/**
- * TEMPORARY debugging of the cash session selection / review. Enable in the browser console with
- *   localStorage.setItem('nl_debug_control', '1')   (and remove it to disable). Server side: DEBUG_CONTROL=1.
- */
-export function debugControl(msg, data) {
-  let on = false;
-  try { on = localStorage.getItem('nl_debug_control') === '1'; } catch { /* storage blocked */ }
-  // eslint-disable-next-line no-console
-  if (on) console.debug(`[control] ${msg}`, data);
-}
 export const RENDICION = { PENDIENTE: { label: 'Pendiente de rendir', tone: 'amber' }, AL_DIA: { label: 'Al día', tone: 'emerald' } };
 /** Traffic light: green = no differences, yellow = pending review, red = differences detected. */
 export const SEMAFORO = {
@@ -139,4 +129,13 @@ export function defaultPeriod() {
   const iso = (d) => d.toLocaleDateString('sv-SE');
   const now = new Date();
   return { desde: iso(new Date(now.getTime() - 29 * 86400000)), hasta: iso(now) };
+}
+
+/**
+ * Base path of the operational control for the current user, taken from the server module list (/auth/me):
+ * /app/control-operativo for administrators, /picking/control-operativo for depot staff with the permission.
+ */
+export function useControlBase() {
+  const { modules } = useAuth();
+  return modules.find((m) => m.key === 'control-operativo')?.to || '/app/control-operativo';
 }

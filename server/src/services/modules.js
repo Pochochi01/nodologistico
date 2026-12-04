@@ -37,8 +37,9 @@ export const MODULES = [
   { key: 'puntos-venta', label: 'Puntos de venta', icon: 'building', perms: ['pos.stock.view'], to: { ADMIN_COMPLEJO: '/app/puntos-venta' } },
   { key: 'nuestros-productos', label: 'Nuestros productos', icon: 'cart', perms: ['pos.stock.view'], to: { PUNTO_VENTA: '/pv/nuestros-productos' } },
   { key: 'pv-stock', label: 'Mi stock', icon: 'layers', perms: ['pos.stock.view'], to: { PUNTO_VENTA: '/pv/stock' } },
-  // Business rule: every administrator reviews (version 016) → no configurable permission
-  { key: 'control-operativo', label: 'Control operativo', icon: 'check', perms: null, to: { ADMIN_COMPLEJO: '/app/control-operativo' } },
+  // Configurable (migration 019): rendiciones.ver (view) / rendiciones.revisar (register reviews). Granted to every
+  // administrator role, and assignable to depot roles (e.g. Encargado Depósito → /picking/control-operativo).
+  { key: 'control-operativo', label: 'Control operativo', icon: 'check', perms: ['rendiciones.ver', 'rendiciones.revisar'], to: { ADMIN_COMPLEJO: '/app/control-operativo', OPERARIO: '/picking/control-operativo' } },
   // ---- depot / WMS
   { key: 'stock', label: 'Stock y lotes', icon: 'layers', perms: ['stock.ver'], to: { ADMIN_COMPLEJO: '/app/stock', OPERARIO: '/picking/stock' } },
   { key: 'recepcion', label: 'Recepción', icon: 'inbox', perms: ['inventario.gestionar'], to: { ADMIN_COMPLEJO: '/app/recepcion', OPERARIO: '/picking/recepcion' } },

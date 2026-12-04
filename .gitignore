@@ -6,3 +6,6 @@ dist/
 logs/
 server/uploads/
 server/uploads-*/
+
+# Database backups (real data: never committed)
+backups/

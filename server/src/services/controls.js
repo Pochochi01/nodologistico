@@ -2,13 +2,6 @@ import { HttpError } from '../utils/http.js';
 import { round2 } from '../utils/items.js';
 import { audit } from './audit.js';
 import { sessionTotals } from './cashSession.js';
-import { logEvent } from '../utils/logger.js';
-
-/**
- * TEMPORARY debugging of the operational control (cash session selection / review). Enabled with DEBUG_CONTROL=1
- * in server/.env; writes to server/logs/app-YYYY-MM-DD.log (level "debug"). Remove once validated in production.
- */
-export const debugControl = (msg, data) => { if (process.env.DEBUG_CONTROL === '1') logEvent('debug', `[control] ${msg}`, data); };
 
 /**
  * Control operativo y rendición de puntos de venta.
@@ -297,7 +290,6 @@ export async function listSessions(db, complexId, { desde, hasta, posId = null, 
       WHERE ${where.join(' AND ')}
       ORDER BY (cs.cerrada_at IS NULL) DESC, cs.abierta_at DESC, cs.id DESC LIMIT 2000`;
   const [rows] = await db.query(sql, params);
-  debugControl('listSessions', { sql: sql.replace(/\s+/g, ' ').slice(0, 600), params, filas: rows.length, abiertas: rows.filter((r) => !r.cerrada_at).map((r) => r.id) });
   const totals = await sessionTotals(db, rows.map((r) => r.id));
   const out = rows.map((r) => {
     const final = Boolean(n(r.revision_final));
@@ -354,7 +346,6 @@ export async function createControl(conn, req, body) {
       WHERE cs.id = ? AND pos.complex_id = ? FOR UPDATE`, [sessionId, req.complexId]);
   if (!sess) throw new HttpError(404, 'Caja no encontrada en este complejo');
   const abierta = !sess.cerrada_at;
-  debugControl('createControl: caja solicitada', { cash_session_id: sessionId, caja: sess.caja, abierta, cerrada_at: sess.cerrada_at, user: req.user.id });
   // Optimistic check: the client sends the state it displayed. If the session was closed (or reopened figures changed)
   // while the reviewer was looking at it, the review is rejected so it is never saved over figures nobody saw.
   if (typeof body.caja_abierta === 'boolean' && body.caja_abierta !== abierta) {
@@ -421,6 +412,5 @@ export async function createControl(conn, req, body) {
   });
   const out = { id: ins.insertId, resultado: body.resultado, diferencia_monto: difMonto, diferencia_stock: difStock, diferencias_detectadas: detected,
     punto_venta: { id: posId, codigo: sess.codigo, nombre: sess.nombre }, cash_session_id: sessionId, parcial: abierta };
-  debugControl('createControl: guardado', { control_id: ins.insertId, cash_session_id: sessionId, resultado: body.resultado, parcial: abierta, diferencia_monto: difMonto });
   return out;
 }

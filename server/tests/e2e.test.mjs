@@ -26,7 +26,7 @@ async function call(method, path, who, body, headers = {}) {
 const one = async (sql, p) => (await db.query(sql, p))[0][0];
 
 before(async () => {
-  server = spawn(process.execPath, ['src/index.js'], { env: { ...process.env, PORT, PUBLIC_ORDER_LIMIT: '1000', PUBLIC_PDF_LIMIT: '1000' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  server = spawn(process.execPath, ['src/index.js'], { env: { ...process.env, PORT, PUBLIC_ORDER_LIMIT: '1000', PUBLIC_PDF_LIMIT: '1000', LOGIN_RATE_LIMIT: '1000' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 40; i++) {
     try { if ((await fetch(`${B}/health`)).ok) break; } catch { /* aún iniciando */ }
     await new Promise((r) => setTimeout(r, 250));
@@ -1801,12 +1801,17 @@ test('Control operativo por caja: 3 sesiones el mismo día independientes, sin a
     ids.push({ id: s.id, ...step, precio: p.precio });
   }
 
-  // Access: every administrator, whatever the configurable role; never PV / operario
-  const role = await call('POST', '/roles', 'adm', { nombre: `Admin sin permisos ${Date.now()}`, ambito: 'TODOS', permisos: [] });
+  // Access (019): any administrator whose role has Control operativo (rendiciones.*); a role without it → 403
+  const role = await call('POST', '/roles', 'adm', { nombre: `Admin revisor ${Date.now()}`, ambito: 'TODOS', permisos: ['rendiciones.ver', 'rendiciones.revisar'] });
   assert.equal(role.s, 201);
   const email = `admin2.${Date.now()}@demo.com`;
   assert.equal((await call('POST', '/users', 'adm', { nombre: 'Segundo Admin', email, password: 'Demo1234!', rol: 'ADMIN_COMPLEJO', role_id: role.j.id })).s, 201);
   tk.adm2 = (await call('POST', '/auth/login', null, { email, password: 'Demo1234!' })).j.token;
+  const noRole = await call('POST', '/roles', 'adm', { nombre: `Admin sin control ${Date.now()}`, ambito: 'TODOS', permisos: [] });
+  const email3 = `admin3.${Date.now()}@demo.com`;
+  assert.equal((await call('POST', '/users', 'adm', { nombre: 'Admin Sin Control', email: email3, password: 'Demo1234!', rol: 'ADMIN_COMPLEJO', role_id: noRole.j.id })).s, 201);
+  tk.adm3 = (await call('POST', '/auth/login', null, { email: email3, password: 'Demo1234!' })).j.token;
+  assert.equal((await call('GET', '/controls/sessions', 'adm3')).s, 403, 'administrator without the permission');
   assert.equal((await call('GET', '/controls/sessions', 'pv1')).s, 403);
   assert.equal((await call('GET', '/controls/sessions', 'op')).s, 403);
   assert.equal((await call('POST', '/controls', 'pv1', { cash_session_id: ids[0].id, resultado: 'APROBADO' })).s, 403);
@@ -1969,7 +1974,7 @@ test('Permisos dinámicos: el menú y la API reflejan al instante los cambios de
   // Case 1: has the permission → module in the menu, API allowed; fingerprint in the header = the one of /auth/me
   let me = await meRaw();
   assert.ok(keys(me).includes('stock'));
-  assert.ok(keys(me).includes('panel') && keys(me).includes('control-operativo'), 'scope modules');
+  assert.ok(keys(me).includes('panel') && !keys(me).includes('control-operativo'), 'home always; control only with its permission');
   assert.ok(!keys(me).includes('productos') && !keys(me).includes('usuarios'));
   assert.equal(me.v, me.j.permisos_version);
   assert.equal(me.cache, 'no-store');
@@ -2014,4 +2019,44 @@ test('Permisos dinámicos: el menú y la API reflejan al instante los cambios de
   // Customers (CLIENTE) keep their orders without staff permissions
   assert.equal((await call('GET', '/orders', 'cMin')).s, 200);
   assert.ok((await call('GET', '/auth/me', 'cMin')).j.modulos.map((m) => m.key).join() === 'shop,mis-pedidos');
+});
+
+test('Control operativo configurable: el Encargado de Depósito lo recibe por permiso (menú, ruta y API) y sin permiso no', async () => {
+  // Catalog: the option is assignable and there are no orphan permissions left
+  const catalog = (await call('GET', '/permissions', 'adm')).j;
+  const codes = catalog.map((p) => p.codigo);
+  assert.ok(codes.includes('rendiciones.ver') && codes.includes('rendiciones.revisar'), 'Control operativo in Roles y permisos');
+  for (const orphan of ['auditoria.ver', 'costos.ver', 'ventas.editar']) assert.ok(!codes.includes(orphan), `${orphan} removed`);
+  assert.ok(catalog.every((p) => !/[├┬]/.test(`${p.modulo} ${p.descripcion}`)), 'no encoding damage');
+
+  // Without the permission: no menu entry, API 403 (operario = Encargado Depósito by default)
+  let me = (await call('GET', '/auth/me', 'op')).j;
+  assert.equal(me.role_nombre, 'Encargado Depósito');
+  assert.ok(!me.modulos.some((m) => m.key === 'control-operativo'));
+  assert.equal((await call('GET', '/controls/sessions', 'op')).s, 403);
+
+  // The administrator grants "Control operativo" to Encargado Depósito (system template copy of the complex is editable)
+  const role = (await call('GET', '/roles', 'adm')).j.find((r) => r.nombre === 'Encargado Depósito');
+  const full = (await call('GET', '/roles', 'adm')).j.find((r) => r.id === role.id);
+  const current = full.permisos || [];
+  assert.equal((await call('PUT', `/roles/${role.id}`, 'adm', { permisos: [...new Set([...current, 'rendiciones.ver'])] })).s, 200);
+
+  me = (await call('GET', '/auth/me', 'op')).j;
+  const mod = me.modulos.find((m) => m.key === 'control-operativo');
+  assert.ok(mod, 'Control operativo in the menu');
+  assert.equal(mod.to, '/picking/control-operativo', 'depot route');
+  assert.equal((await call('GET', '/controls/sessions', 'op')).s, 200, 'route/API accessible');
+  assert.equal((await call('GET', '/controls/overview', 'op')).s, 200);
+  const anySession = (await call('GET', '/controls/sessions', 'op')).j.rows.find((r) => r.estado !== 'ABIERTA');
+  if (anySession) {
+    assert.equal((await call('GET', `/controls/sessions/${anySession.id}`, 'op')).s, 200);
+    assert.equal((await call('GET', `/sales?session_id=${anySession.id}`, 'op')).s, 200, 'sales of the session readable from the control');
+    assert.equal((await call('POST', '/controls', 'op', { cash_session_id: anySession.id, resultado: 'APROBADO' })).s, 403, 'ver ≠ revisar');
+  }
+  // Revoking it again removes everything
+  assert.equal((await call('PUT', `/roles/${role.id}`, 'adm', { permisos: current })).s, 200);
+  assert.ok(!(await call('GET', '/auth/me', 'op')).j.modulos.some((m) => m.key === 'control-operativo'));
+  assert.equal((await call('GET', '/controls/sessions', 'op')).s, 403);
+  // Administrators keep it (granted by 019 to every administrator role)
+  assert.ok((await call('GET', '/auth/me', 'adm')).j.modulos.some((m) => m.key === 'control-operativo' && m.to === '/app/control-operativo'));
 });

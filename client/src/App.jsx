@@ -96,6 +96,8 @@ export default function App() {
           ['/picking/transferencias', <Transfers />, 'transferencias'], ['/picking/reposicion', <Replenishment />, 'reposicion'],
           ['/picking/racks', <Racks />, 'racks'], ['/picking/reabastecimiento', <LocationTasks />, 'reabastecimiento'],
           ['/picking/logistica', <LogisticsDashboard />, 'logistica'],
+          ['/picking/control-operativo', <OperationalControl />, 'control-operativo'], ['/picking/control-operativo/:id', <PosControlDetail />, 'control-operativo'],
+          ['/picking/control-operativo/caja/:id', <SessionControlDetail />, 'control-operativo'],
         ].map(([p, el, mod]) => <Route key={p} path={p} element={<Guard roles={['OPERARIO']} module={mod}>{el}</Guard>} />)}
 
         {[

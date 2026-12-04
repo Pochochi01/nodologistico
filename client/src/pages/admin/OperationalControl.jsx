@@ -5,7 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import Icon from '../../components/Icon';
 import { Badge, Empty, ErrorBox, Field, Loading, PageHeader } from '../../components/ui';
 import { fmtDateTime, fmtMoney, fmtNum } from '../../utils/format';
-import { ALERT_TONE, ReportsButton, SESSION_STATE, SessionBadge, debugControl, defaultPeriod } from './controlShared';
+import { ALERT_TONE, ReportsButton, SESSION_STATE, SessionBadge, defaultPeriod, useControlBase } from './controlShared';
 
 const FILTERS = ['desde', 'hasta', 'point_of_sale_id', 'register_id', 'estado', 'vendedor_id'];
 
@@ -18,6 +18,7 @@ const FILTERS = ['desde', 'hasta', 'point_of_sale_id', 'register_id', 'estado', 
 export default function OperationalControl() {
   const [sp, setSp] = useSearchParams();
   const { user, activeComplex, selectComplex } = useAuth();
+  const base = useControlBase();
   const def = defaultPeriod();
   const f = Object.fromEntries(FILTERS.map((k) => [k, sp.get(k) || (k === 'desde' || k === 'hasta' ? def[k] : '')]));
   const ovParams = Object.fromEntries(Object.entries({ desde: f.desde, hasta: f.hasta, point_of_sale_id: f.point_of_sale_id, vendedor_id: f.vendedor_id }).filter(([, v]) => v));
@@ -44,9 +45,7 @@ export default function OperationalControl() {
   const data = ov.data;
   const k = data?.kpis;
   const cajas = (data?.opciones.cajas || []).filter((c) => !f.point_of_sale_id || String(c.point_of_sale_id) === f.point_of_sale_id);
-  const openSession = (id) => { debugControl('caja seleccionada en la grilla', { id }); nav(`/app/control-operativo/caja/${id}`); };
-  if (ss.data) debugControl('grilla de cajas', { activas: ss.data.rows.filter((r) => !r.cerrada_at).map((r) => r.id), filas: ss.data.rows.length });
-
+  const openSession = (id) => { nav(`${base}/caja/${id}`); };
   return (
     <>
       <PageHeader title="Control operativo" subtitle="Cada caja se controla por separado: ventas, gastos y efectivo de esa sesión, sin arrastrar otras."
@@ -91,7 +90,7 @@ export default function OperationalControl() {
       <ErrorBox error={ov.error || ss.error} />
       {ov.loading && !data ? <Loading /> : data && (
         <>
-          {data.alertas.length > 0 && <Alerts alertas={data.alertas} onOpen={(pv) => nav(`/app/control-operativo/${pv}?desde=${f.desde}&hasta=${f.hasta}`)} />}
+          {data.alertas.length > 0 && <Alerts alertas={data.alertas} onOpen={(pv) => nav(`${base}/${pv}?desde=${f.desde}&hasta=${f.hasta}`)} />}
 
           <div className={`grid grid-cols-2 gap-2 transition-opacity sm:gap-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-7 ${ov.loading ? 'opacity-60' : ''}`}>
             <Kpi label="Ventas" value={fmtNum(k.ventas)} hint={`${fmtNum(k.unidades)} unidades`} />
@@ -125,7 +124,7 @@ export default function OperationalControl() {
           <ul className="space-y-2 md:hidden">
             {ss.data.rows.map((r) => (
               <li key={r.id}>
-                <Link to={`/app/control-operativo/caja/${r.id}`} className="card block p-3 transition-transform active:scale-[0.99]">
+                <Link to={`${base}/caja/${r.id}`} className="card block p-3 transition-transform active:scale-[0.99]">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate font-medium text-white">{r.pos_codigo} · {r.caja} <span className="num text-slate-500">#{r.id}</span></p>
@@ -155,7 +154,7 @@ export default function OperationalControl() {
               <tbody>
                 {ss.data.rows.map((r) => (
                   <tr key={r.id} className="cursor-pointer" onClick={() => openSession(r.id)}>
-                    <td><Link to={`/app/control-operativo/caja/${r.id}`} onClick={(e) => e.stopPropagation()} className="whitespace-nowrap font-medium text-white hover:text-brand-300">{r.caja} <span className="num text-slate-500">#{r.id}</span></Link>
+                    <td><Link to={`${base}/caja/${r.id}`} onClick={(e) => e.stopPropagation()} className="whitespace-nowrap font-medium text-white hover:text-brand-300">{r.caja} <span className="num text-slate-500">#{r.id}</span></Link>
                       <span className="block whitespace-nowrap text-xs text-slate-500">{r.pos_codigo}</span></td>
                     <td className="whitespace-nowrap text-xs text-slate-400">{fmtDateTime(r.abierta_at)}<span className="block max-w-[140px] truncate text-slate-500">{r.abierta_por}</span></td>
                     <td className="whitespace-nowrap text-xs text-slate-400">{r.cerrada_at ? <>{fmtDateTime(r.cerrada_at)}<span className="block max-w-[140px] truncate text-slate-500">{r.cerrada_por}</span></> : <Badge tone="sky">Abierta</Badge>}</td>
@@ -182,7 +181,7 @@ export default function OperationalControl() {
           <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {data.rows.map((r) => (
               <li key={r.point_of_sale_id}>
-                <Link to={`/app/control-operativo/${r.point_of_sale_id}?desde=${f.desde}&hasta=${f.hasta}`} className="card flex items-center justify-between gap-3 p-3 hover:border-white/15">
+                <Link to={`${base}/${r.point_of_sale_id}?desde=${f.desde}&hasta=${f.hasta}`} className="card flex items-center justify-between gap-3 p-3 hover:border-white/15">
                   <span className="min-w-0">
                     <span className="block truncate font-medium text-white">{r.codigo} · {r.nombre}</span>
                     <span className="block truncate text-xs text-slate-500">{fmtNum(r.ventas)} ventas · {fmtMoney(r.importe)} · stock {fmtNum(r.stock_actual)}</span>

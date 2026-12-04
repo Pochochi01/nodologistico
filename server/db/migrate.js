@@ -15,6 +15,8 @@ import { uploadRoot } from '../src/config/uploads.js';
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const dbName = process.env.DB_NAME || 'depositos_distribucion';
 const reset = process.argv.includes('--reset');
+/** SQL files are UTF-8; an editor-added BOM is removed so it never reaches MySQL. */
+const readSql = (text) => text.replace(/^\uFEFF/, '');
 
 const conn = await mysql.createConnection({
   host: process.env.DB_HOST || 'localhost',
@@ -22,6 +24,7 @@ const conn = await mysql.createConnection({
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
   multipleStatements: true,
+  charset: 'utf8mb4_unicode_ci',
 });
 
 try {
@@ -34,7 +37,7 @@ try {
   }
   await conn.query(`CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
   await conn.query(`USE \`${dbName}\``);
-  await conn.query(await fs.readFile(path.join(dir, 'schema.sql'), 'utf8'));
+  await conn.query(readSql(await fs.readFile(path.join(dir, 'schema.sql'), 'utf8')));
   console.log('Esquema base aplicado');
 
   await conn.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -46,7 +49,7 @@ try {
   for (const f of files) {
     if (applied.has(f)) continue;
     // DDL de MySQL hace commit implícito: si falla a mitad, la migración debe revisarse manualmente.
-    await conn.query(await fs.readFile(path.join(dir, 'migrations', f), 'utf8'));
+    await conn.query(readSql(await fs.readFile(path.join(dir, 'migrations', f), 'utf8')));
     await conn.query('INSERT INTO schema_migrations (nombre) VALUES (?)', [f]);
     console.log(`Migración aplicada: ${f}`);
   }

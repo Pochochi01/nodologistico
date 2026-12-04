@@ -37,7 +37,8 @@ const { SUPER_ADMIN: SA, ADMIN_COMPLEJO: AC, OPERARIO: OP, CLIENTE: CL } = ROLES
 const r = Router();
 
 // ---- Auth (público) ----
-r.post('/auth/login', rateLimit({ windowMs: 15 * 60 * 1000, limit: 20 }), ah(auth.login));
+// Brute-force protection: attempts per IP every 15 min (LOGIN_RATE_LIMIT, default 20; the e2e suite raises it)
+r.post('/auth/login', rateLimit({ windowMs: 15 * 60 * 1000, limit: Number(process.env.LOGIN_RATE_LIMIT) || 20 }), ah(auth.login));
 // ---- Catálogo y revista PÚBLICOS (sin login; solo si el complejo lo habilitó)
 const publicOrderLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: Number(process.env.PUBLIC_ORDER_LIMIT) || 8, standardHeaders: true, legacyHeaders: false });
 const pdfLimiter = rateLimit({ windowMs: 60 * 1000, limit: Number(process.env.PUBLIC_PDF_LIMIT) || 10, standardHeaders: true, legacyHeaders: false });
@@ -195,16 +196,17 @@ t.get('/return-reasons', requirePerm('reingresos.crear', 'reingresos.ver', 'rein
 t.post('/return-reasons', requirePerm('reingresos.motivos'), ah(returns.createReason));
 t.put('/return-reasons/:id', requirePerm('reingresos.motivos'), ah(returns.updateReason));
 
-// ---- Control operativo y rendición de puntos de venta (consola del administrador)
-// EVERY administrator (scope SUPER_ADMIN / ADMIN_COMPLEJO) views and reviews, regardless of the configurable role;
-// each review stores the user who made it. Other scopes (PV, operario, cliente): 403.
-t.get('/controls/overview', admin, ah(controls.overview));
-t.get('/controls/sessions', admin, ah(controls.sessions));
-t.get('/controls/sessions/:id', admin, ah(controls.sessionDetail));
-t.get('/controls/points-of-sale/:id', admin, ah(controls.detail));
-t.get('/controls/reports/:tipo', admin, ah(controls.report));
-t.get('/controls/:id/audit', admin, ah(controls.audit));
-t.post('/controls', admin, ah(controls.create));
+// ---- Control operativo y rendición de puntos de venta
+// Staff scope (SUPER_ADMIN / ADMIN_COMPLEJO / OPERARIO) + configurable permission (migration 019):
+//   rendiciones.ver or rendiciones.revisar → view; rendiciones.revisar → register reviews. Each review stores its user.
+const ctrlView = [staff, requirePerm('rendiciones.ver', 'rendiciones.revisar')];
+t.get('/controls/overview', ...ctrlView, ah(controls.overview));
+t.get('/controls/sessions', ...ctrlView, ah(controls.sessions));
+t.get('/controls/sessions/:id', ...ctrlView, ah(controls.sessionDetail));
+t.get('/controls/points-of-sale/:id', ...ctrlView, ah(controls.detail));
+t.get('/controls/reports/:tipo', ...ctrlView, ah(controls.report));
+t.get('/controls/:id/audit', ...ctrlView, ah(controls.audit));
+t.post('/controls', staff, requirePerm('rendiciones.revisar'), ah(controls.create));
 
 // ---- Caja → Gastos (operating expenses of the OPEN cash session; locked once closed)
 t.get('/registers/:id/expenses', requirePerm('gastos.gestionar', 'ventas.ver'), ah(expenses.list));
@@ -213,7 +215,8 @@ t.put('/cash-expenses/:id', requirePerm('gastos.gestionar'), handleUpload, ah(ex
 t.delete('/cash-expenses/:id', requirePerm('gastos.gestionar'), ah(expenses.remove));
 
 // ---- POS: cajas, ventas, clientes, cuenta corriente, autorizaciones (F3)
-const posView = requirePerm('ventas.ver', 'ventas.crear');
+// Sales history: POS users, and the operational control (it shows the sales of each cash session)
+const posView = requirePerm('ventas.ver', 'ventas.crear', 'rendiciones.ver', 'rendiciones.revisar');
 // Límite contra fuerza bruta de códigos de autorización (6 dígitos)
 const voidLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, keyGenerator: (req) => `void:${req.user?.id}`, standardHeaders: true, legacyHeaders: false });
 

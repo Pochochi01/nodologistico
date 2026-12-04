@@ -137,3 +137,28 @@ pm2 reload nodologistico-api
 - **MySQL** escuchando solo en local (`bind-address = 127.0.0.1`, el valor por defecto en Ubuntu).
 - **HSTS** ya está en la configuración y toma efecto al activar HTTPS. Si en el futuro se quiere `preload`, agregarlo recién después de validar HTTPS en ambos dominios.
 - **Google Fonts** es la única dependencia externa del frontend; si se descargan las fuentes al proyecto, la CSP puede quedar en `'self'`.
+
+## Codificación de caracteres (UTF-8)
+
+Todo el sistema es UTF-8 de punta a punta: archivos fuente UTF-8 sin BOM, base `utf8mb4` / `utf8mb4_unicode_ci`,
+conexiones de la API y del migrador con `charset: utf8mb4_unicode_ci`, JSON con `charset=utf-8` y Nginx con `charset utf-8`.
+
+Si en producción aparecen textos como `pol├¡tica` (en vez de `política`), los datos se dañaron al **copiar la base
+pasando por la consola de Windows** (redirección `>` de PowerShell/cmd: la página de códigos 437 reinterpreta UTF-8).
+No es un problema del código. Para repararlo en el VPS:
+
+```bash
+mysqldump --single-transaction --default-character-set=utf8mb4 --result-file=respaldo_pre_encoding.sql depositos_distribucion
+cd /var/www/nodologistico/server
+npm run db:fix-encoding                                   # simulación: lista lo que corregiría
+npm run db:fix-encoding -- --aplicar                      # corrige (transacción)
+npm run db:fix-encoding -- --aplicar --incluir-inmutables # también auditoría/revisiones (recrea los triggers)
+```
+
+Para copiar la base entre equipos usar siempre `--result-file` (nunca `>` en Windows) y `--default-character-set=utf8mb4`.
+
+## Diagnóstico de permisos
+
+`npm run rbac:audit` (en cada entorno) muestra migraciones pendientes, permisos que el código usa y faltan en la base,
+permisos huérfanos, textos dañados y el menú que obtiene cada rol. Si local y producción difieren, casi siempre hay
+migraciones pendientes: `npm run db:migrate`.

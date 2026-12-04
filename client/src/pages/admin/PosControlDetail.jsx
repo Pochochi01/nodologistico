@@ -8,7 +8,7 @@ import { MOV_TIPOS, fmtDate, fmtDateTime, fmtMoney, fmtNum } from '../../utils/f
 import { smartFilter } from '../../utils/search';
 import { SALE_ESTADOS, SaleDetail } from '../pos/Sales';
 import {
-  ALERT_TONE, Light, RENDICION, RESULTADO_LABEL, ReportsButton, RevisionBadge, SessionBadge, defaultPeriod, exportCsv,
+  ALERT_TONE, Light, RENDICION, RESULTADO_LABEL, ReportsButton, RevisionBadge, SessionBadge, defaultPeriod, exportCsv, useControlBase,
 } from './controlShared';
 
 /**
@@ -18,6 +18,7 @@ import {
  */
 export default function PosControlDetail() {
   const { id } = useParams();
+  const base = useControlBase();
   const [sp, setSp] = useSearchParams();
   const def = defaultPeriod();
   const period = { desde: sp.get('desde') || def.desde, hasta: sp.get('hasta') || def.hasta };
@@ -33,7 +34,7 @@ export default function PosControlDetail() {
 
   return (
     <>
-      <Link to={`/app/control-operativo?desde=${period.desde}&hasta=${period.hasta}`} className="mb-3 inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white">
+      <Link to={`${base}?desde=${period.desde}&hasta=${period.hasta}`} className="mb-3 inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white">
         <Icon name="back" className="h-4 w-4" />Control operativo
       </Link>
       <PageHeader title={`${r.codigo} · ${r.nombre}`} subtitle={r.responsables ? `Responsable: ${r.responsables}` : 'Sin responsable asignado'}
@@ -245,6 +246,7 @@ function MovementsTab({ posId, period }) {
 
 // ------------------------------------------------------------------ Auditoría
 function AuditTab({ data }) {
+  const base = useControlBase();
   const r = data.resumen;
   const lastCount = data.historial.find((h) => h.stock_fisico !== null);
   const [trail, setTrail] = useState(null);
@@ -269,7 +271,7 @@ function AuditTab({ data }) {
                 {data.cierres.map((c) => (
                   <tr key={c.id}>
                     <td className="whitespace-nowrap text-slate-400">{fmtDateTime(c.cerrada_at)}</td>
-                    <td><Link to={`/app/control-operativo/caja/${c.id}`} className="text-white hover:text-brand-300">{c.caja} <span className="num text-slate-500">#{c.id}</span></Link></td>
+                    <td><Link to={`${base}/caja/${c.id}`} className="text-white hover:text-brand-300">{c.caja} <span className="num text-slate-500">#{c.id}</span></Link></td>
                     <td className="text-slate-400">{c.cerrada_por || '—'}</td>
                     <td className="num text-right text-slate-300">{fmtMoney(c.gastos)}</td>
                     <td className="num text-right">{fmtMoney(c.recaudacion_esperada)}</td><td className="num text-right">{fmtMoney(c.recaudacion_declarada)}</td>
@@ -294,7 +296,7 @@ function AuditTab({ data }) {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm text-white"><span className="font-medium">{fmtDateTime(h.fecha_revision)}</span> · {h.administrador}
                       {h.cash_session_id
-                        ? <Link to={`/app/control-operativo/caja/${h.cash_session_id}`} className="ml-2 text-xs text-brand-400">{h.caja} #{h.cash_session_id}</Link>
+                        ? <Link to={`${base}/caja/${h.cash_session_id}`} className="ml-2 text-xs text-brand-400">{h.caja} #{h.cash_session_id}</Link>
                         : <span className="ml-2 text-xs text-slate-500">revisión por período (anterior)</span>}</p>
                     <Badge tone={RESULTADO_LABEL[h.resultado].tone}>{RESULTADO_LABEL[h.resultado].label}</Badge>
                   </div>

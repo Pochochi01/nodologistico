@@ -9,7 +9,7 @@ import { fmtDateTime, fmtMoney, fmtNum } from '../../utils/format';
 import { smartFilter } from '../../utils/search';
 import { SALE_ESTADOS, SaleDetail } from '../pos/Sales';
 import { ReceiptViewer } from '../pos/CashExpenses';
-import { RESULTADOS, RESULTADO_LABEL, SessionBadge, debugControl } from './controlShared';
+import { RESULTADOS, RESULTADO_LABEL, SessionBadge, useControlBase } from './controlShared';
 import { AuditTrail, Check, Mini } from './PosControlDetail';
 
 const METODO = { EFECTIVO: 'Efectivo', TARJETA: 'Tarjeta', TRANSFERENCIA: 'Transferencia', OTRO: 'Otro' };
@@ -28,7 +28,8 @@ export default function SessionControlDetail() {
 }
 
 function SessionControlView({ id }) {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
+  const base = useControlBase();
   const { data, loading, error, reload } = useApi(`/controls/sessions/${id}`);
   const sales = useApi('/sales', { params: { session_id: id } });
   const [review, setReview] = useState(false);
@@ -40,18 +41,17 @@ function SessionControlView({ id }) {
   if (loading && !data) return <Loading />;
   if (error && !data) return <ErrorBox error={error} />;
   const s = data.sesion;
-  debugControl('detalle de caja', { caja_seleccionada: Number(id), recibida: s.id, estado: s.estado, abierta: !s.cerrada_at });
   const cerrada = Boolean(s.cerrada_at);
   const bad = Math.abs(s.diferencia || 0) >= 0.01;
 
   return (
     <>
-      <Link to="/app/control-operativo" className="mb-3 inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white"><Icon name="back" className="h-4 w-4" />Control operativo</Link>
+      <Link to={base} className="mb-3 inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white"><Icon name="back" className="h-4 w-4" />Control operativo</Link>
       <PageHeader title={`${s.caja} #${s.id}`} subtitle={`${s.pos_codigo} · ${s.punto_venta} · ${fmtDateTime(s.abierta_at)} → ${cerrada ? fmtDateTime(s.cerrada_at) : 'abierta'}`}
         actions={(
           <>
-            <Link to={`/app/control-operativo/${s.point_of_sale_id}`} className="btn-ghost">Ver punto de venta</Link>
-            <button type="button" className="btn-primary" onClick={() => setReview(true)}><Icon name="check" />{cerrada ? 'Revisar caja' : 'Arqueo de caja abierta'}</button>
+            <Link to={`${base}/${s.point_of_sale_id}`} className="btn-ghost">Ver punto de venta</Link>
+            {can('rendiciones.revisar') && <button type="button" className="btn-primary" onClick={() => setReview(true)}><Icon name="check" />{cerrada ? 'Revisar caja' : 'Arqueo de caja abierta'}</button>}
           </>
         )} />
 
@@ -196,17 +196,15 @@ function SessionReview({ data, user, onClose, onSaved }) {
     // The review ALWAYS uses the session of this screen (s.id from the server), and sends the state it displayed so the
     // server rejects it if the session was closed meanwhile (never saved over figures nobody saw).
     const payload = { cash_session_id: s.id, caja_abierta: abierta };
-    debugControl('revisión: enviando', { caja_seleccionada: s.id, caja_abierta: abierta, resultado });
     try {
-      const res = await api.post('/controls', {
+      await api.post('/controls', {
         ...payload, resultado, observaciones: obs, ...checks,
         recaudacion_informada: informada === '' ? undefined : Number(informada),
         conteo: counted.map((p) => ({ product_id: p.product_id, stock_fisico: Number(conteo[p.product_id]) })),
       });
-      debugControl('revisión: respuesta', res.data);
       toast(`Caja #${s.id}: ${abierta ? 'arqueo parcial' : RESULTADO_LABEL[resultado].label}`);
       onSaved();
-    } catch (e2) { debugControl('revisión: error', { status: e2.status, message: e2.message }); setErr(e2); } finally { setBusy(false); }
+    } catch (e2) { setErr(e2); } finally { setBusy(false); }
   };
 
   const footer = (
