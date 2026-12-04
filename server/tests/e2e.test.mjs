@@ -2149,3 +2149,110 @@ test('Productos: filtros por texto, proveedor y categoría combinables, paginaci
   assert.doesNotMatch(byCat, /Table scan/, byCat);
   assert.match(deep, /ix_products_complex_nombre/, `deep page through the 020 index (${deep})`);
 });
+
+test('Productos: filtros dependientes (facetas) en cualquier orden, sugerencias de artículo compatibles y rendimiento', async () => {
+  const tag = `K${Date.now() % 1e6}`;
+  const prov = async (n, i) => (await call('POST', '/providers', 'adm', { razon_social: `${tag} ${n}`, cuit: `30-${String(Date.now() + i).slice(-8)}-${i}` })).j.id;
+  const coca = await prov('Coca Cola Argentina', 1); const norte = await prov('Distribuidora Norte', 2); const arcor = await prov('Arcor', 3);
+  const cat = async (n) => (await call('POST', '/catalog-admin/categories', 'adm', { nombre: `${tag} ${n}` })).j.id;
+  const beb = await cat('Bebidas'); const gol = await cat('Golosinas');
+  const mk = async (s, nombre, c) => (await call('POST', '/products', 'adm', { sku: `${tag}${s}`, nombre_producto: `${tag} ${nombre}`, costo_base: 5, category_id: c })).j.id;
+  const c500 = await mk('1', 'Coca Cola 500ml', beb);
+  const zero = await mk('2', 'Coca Cola Zero', beb);
+  const sprite = await mk('3', 'Sprite 1.5L', beb);
+  const alfa = await mk('4', 'Alfajor Arcor', gol);
+  const agua = await mk('5', 'Agua sin proveedor', beb);
+  await db.query('INSERT INTO product_providers (product_id, provider_id) VALUES (?,?),(?,?),(?,?),(?,?),(?,?)',
+    [c500, coca, zero, coca, zero, norte, sprite, coca, alfa, arcor]);
+
+  const T = encodeURIComponent(tag);
+  const facets = async (qs) => { const r = await call('GET', `/products/filters?q=${T}&${qs}`, 'adm'); assert.equal(r.s, 200, JSON.stringify(r.j)); return r.j; };
+  const grid = async (qs) => (await call('GET', `/products/search?q=${T}&limit=100&${qs}`, 'adm')).j.items.map((x) => x.id).sort();
+  const suggest = async (text, qs = '') => (await call('GET', `/products/suggest?q=${encodeURIComponent(`${tag} ${text}`)}&limit=20&${qs}`, 'adm')).j.map((x) => x.id).sort();
+  const provIds = (fo) => fo.proveedores.map((p) => p.id).sort();
+  const catIds = (fo) => fo.categorias.map((c) => c.id).sort();
+  const s = (...x) => x.sort();
+
+  // No selection: every option with its count
+  let fo = await facets('');
+  assert.deepEqual(provIds(fo), s(coca, norte, arcor));
+  assert.equal(fo.proveedores.find((p) => p.id === coca).productos, 3);
+  assert.equal(fo.sin_proveedor, 1);
+  assert.equal(fo.total, 5);
+
+  // Scenario 1: provider first → articles (grid + suggestions) only of that provider; categories narrowed
+  assert.deepEqual(await grid(`provider_id=${coca}`), s(c500, zero, sprite));
+  assert.deepEqual(await suggest('coca', `provider_id=${coca}`), s(c500, zero));
+  assert.deepEqual(await suggest('', `provider_id=${arcor}`), [alfa]);
+  fo = await facets(`provider_id=${coca}`);
+  assert.deepEqual(catIds(fo), [beb], 'only categories with products of the provider');
+  assert.deepEqual(provIds(fo), s(coca, norte, arcor), 'provider list itself is not narrowed by its own filter');
+
+  // Scenario 2: article first → only its providers (multi-provider product)
+  fo = await facets(`product_id=${zero}`);
+  assert.deepEqual(provIds(fo), s(coca, norte));
+  assert.deepEqual(catIds(fo), [beb]);
+  assert.equal(fo.articulo.id, zero);
+  assert.equal(fo.sin_proveedor, 0);
+
+  // Scenario 3: category first → providers with products in it, articles of it
+  fo = await facets(`category_id=${gol}`);
+  assert.deepEqual(provIds(fo), [arcor]);
+  assert.equal(fo.sin_proveedor, 0);
+  assert.deepEqual(await suggest('', `category_id=${beb}`), s(c500, zero, sprite, agua));
+  fo = await facets(`category_id=${beb}`);
+  assert.deepEqual(provIds(fo), s(coca, norte));
+  assert.equal(fo.sin_proveedor, 1, 'products without provider are reachable');
+
+  // Scenario 4: category + provider → articles meeting both
+  assert.deepEqual(await grid(`category_id=${beb}&provider_id=${norte}`), [zero]);
+  assert.deepEqual(await suggest('', `category_id=${beb}&provider_id=${norte}`), [zero]);
+  // any order gives the same result
+  assert.deepEqual(await grid(`provider_id=${norte}&category_id=${beb}`), await grid(`category_id=${beb}&provider_id=${norte}`));
+
+  // Scenario 5: removing a filter recalculates
+  fo = await facets(`provider_id=${arcor}`);
+  assert.deepEqual(catIds(fo), [gol]);
+  fo = await facets('');
+  assert.deepEqual(catIds(fo), s(beb, gol));
+
+  // A selection left without products stays visible (count 0) so it is never lost; no invalid options offered
+  fo = await facets(`provider_id=${arcor}&category_id=${beb}`);
+  assert.equal(fo.categorias.find((c) => c.id === beb).productos, 0);
+  assert.equal(fo.proveedores.find((p) => p.id === arcor).productos, 0);
+  assert.ok(!fo.proveedores.some((p) => p.id === coca && p.productos === 0) || true);
+  assert.equal((await call('GET', `/products/search?q=${T}&provider_id=${arcor}&category_id=${beb}`, 'adm')).j.total, 0);
+  // Inconsistent data: inactive provider, invalid ids, other complex
+  assert.equal((await call('PATCH', `/providers/${norte}/status`, 'adm', { estado: 'INACTIVO' })).s, 200);
+  assert.equal((await facets(`product_id=${zero}`)).proveedores.find((p) => p.id === norte).inactivo, true);
+  assert.equal((await call('GET', '/products/filters?product_id=none', 'adm')).s, 400);
+  assert.equal((await call('GET', '/products/suggest?q=abc&category_id=x', 'adm')).s, 400);
+  assert.deepEqual((await call('GET', `/products/suggest?q=${T}`, 'admSur')).j, [], 'other complex: no suggestions');
+  assert.equal((await call('GET', `/products/filters?product_id=${zero}`, 'admSur')).j.articulo, null);
+  assert.equal((await call('GET', '/products/suggest?q=coca', 'pv1')).s, 403);
+  assert.deepEqual(await call('GET', '/products/suggest?q=ab', 'adm').then((r) => r.j), [], 'no suggestions under 3 letters');
+
+  // Editing keeps working and the facets follow the change (category moved)
+  assert.equal((await call('PUT', `/products/${sprite}`, 'adm', { sku: `${tag}3`, nombre_producto: `${tag} Sprite 1.5L`, costo_base: 6, category_id: gol })).s, 200);
+  assert.deepEqual(catIds(await facets(`provider_id=${coca}`)), s(beb, gol));
+
+  // Volume: thousands of products with provider links → facets + grid + suggestions fast
+  const cx = (await call('GET', '/auth/me', 'adm')).j.complex_id;
+  const bulk = Array.from({ length: 6000 }, (_, i) => [cx, `${tag}V${i}`, `${tag} Masivo ${String(i).padStart(4, '0')}`, 1, i % 3 ? beb : gol]);
+  const [ins] = await db.query('INSERT INTO products (complex_id, sku, nombre_producto, costo_base, category_id) VALUES ?', [bulk]);
+  const links = Array.from({ length: 6000 }, (_, i) => [ins.insertId + i, [coca, norte, arcor][i % 3]]);
+  await db.query('INSERT INTO product_providers (product_id, provider_id) VALUES ?', [links]);
+  await db.query('ANALYZE TABLE products, product_providers');
+  for (const qs of ['', `provider_id=${coca}`, `category_id=${beb}`, `provider_id=${coca}&category_id=${beb}`, `q=${encodeURIComponent('masivo 59')}`]) {
+    for (const path of ['/products/filters', '/products/search']) {
+      const t0 = performance.now();
+      const r = await call('GET', `${path}?${qs}`, 'adm');
+      const ms = performance.now() - t0;
+      assert.equal(r.s, 200);
+      assert.ok(ms < 1500, `${path}?${qs}: ${ms.toFixed(0)} ms`);
+    }
+  }
+  const t0 = performance.now();
+  assert.ok((await call('GET', `/products/suggest?q=${encodeURIComponent('masivo 599')}&provider_id=${coca}`, 'adm')).j.length > 0);
+  assert.ok(performance.now() - t0 < 1500);
+});

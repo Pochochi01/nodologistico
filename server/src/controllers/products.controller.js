@@ -6,7 +6,7 @@ import { cleanText } from '../utils/text.js';
 import { createBaseList, resolvePriceTarget } from '../services/productImport.js';
 import { MAX_IMAGES_PER_PRODUCT } from '../services/media.js';
 import * as images from '../services/productImages.js';
-import { productFilters, searchProducts } from '../services/productSearch.js';
+import { productFilters, searchProducts, suggestProducts } from '../services/productSearch.js';
 
 /** VAT rates allowed by the schema (ck_products_iva). */
 const IVAS = [0, 2.5, 5, 10.5, 21, 27];
@@ -38,10 +38,18 @@ export async function search(req, res) {
   res.json(await searchProducts(pool, req.complexId, req.query));
 }
 
-/** GET /products/filters — provider and category options with their product counts (this complex only). */
+/**
+ * GET /products/filters?q&product_id&provider_id&category_id&estado — DEPENDENT options: providers and categories
+ * compatible with the other selected filters, with their product counts (this complex only).
+ */
 export async function filters(req, res) {
   res.set('Cache-Control', 'no-store');
-  res.json(await productFilters(pool, req.complexId));
+  res.json(await productFilters(pool, req.complexId, req.query));
+}
+
+/** GET /products/suggest?q&provider_id&category_id&estado — article suggestions compatible with the other filters. */
+export async function suggest(req, res) {
+  res.json(await suggestProducts(pool, req.complexId, req.query));
 }
 
 /** GET /products/:id — data for the advanced edit modal (product, images, current sale price and target list). */

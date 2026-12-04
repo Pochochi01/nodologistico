@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useApi } from '../../hooks/useApi';
@@ -11,70 +11,71 @@ import { optimizeImage } from '../../utils/imageOptimize';
 const IVAS = [0, 2.5, 5, 10.5, 21, 27];
 const PAGE_SIZE = 50;
 const NO_RESULTS = 'No se encontraron productos con los filtros seleccionados.';
+const URL_KEYS = { q: 'q', articulo: 'product_id', proveedor: 'provider_id', categoria: 'category_id', estado: 'estado' };
 
 /**
- * Productos — product master with server-side search and filters (GET /products/search):
- * text (debounced, smart tokens) + provider + category + state, combinable, paginated on the server.
- * The filters and the page live in the URL (?q=&proveedor=&categoria=&estado=&pagina=): editing a product (modal),
- * saving, reloading the browser or going back keeps exactly the same list.
+ * Productos — product master with DEPENDENT filters resolved on the server (services/productSearch.js):
+ *   Artículo (text + suggestions) · Proveedor · Categoría · Estado, combinable in any order.
+ *   Each selector only offers the options compatible with the OTHER filters, with their product count
+ *   (GET /products/filters); the grid (GET /products/search) and the suggestions (GET /products/suggest) use the
+ *   same conditions, so the three always agree.
+ * Filters and page live in the URL (?q=&articulo=&proveedor=&categoria=&estado=&pagina=): editing a product (modal),
+ * saving, reloading or going back keeps the same list.
  */
 export default function Products() {
   const [sp, setSp] = useSearchParams();
   const search = useSmartSearch({ initial: sp.get('q') || '' });
-  const f = { proveedor: sp.get('proveedor') || '', categoria: sp.get('categoria') || '', estado: sp.get('estado') || '', pagina: Math.max(1, Number(sp.get('pagina')) || 1) };
-  const params = Object.fromEntries(Object.entries({
-    q: search.query, provider_id: f.proveedor, category_id: f.categoria, estado: f.estado, page: f.pagina, limit: PAGE_SIZE,
-  }).filter(([, v]) => v !== '' && v !== undefined));
-  const { data, loading, error, reload } = useApi('/products/search', { params });
-  const opts = useApi('/products/filters');
+  const f = {
+    articulo: sp.get('articulo') || '', proveedor: sp.get('proveedor') || '', categoria: sp.get('categoria') || '',
+    estado: sp.get('estado') || '', pagina: Math.max(1, Number(sp.get('pagina')) || 1),
+  };
+  // Shared filter params (API names) — the text is the debounced query (useSmartSearch.query)
+  const filterParams = useMemo(() => Object.fromEntries(Object.entries({ q: search.query, articulo: f.articulo, proveedor: f.proveedor, categoria: f.categoria, estado: f.estado })
+    .filter(([, v]) => v).map(([k, v]) => [URL_KEYS[k], v])), [search.query, f.articulo, f.proveedor, f.categoria, f.estado]);
+  const { data, loading, error, reload } = useApi('/products/search', { params: { ...filterParams, page: f.pagina, limit: PAGE_SIZE } });
+  const opts = useApi('/products/filters', { params: filterParams });
   const [editing, setEditing] = useState(null);
 
-  /** Updates URL params; any filter change goes back to page 1. */
+  /** Updates URL params; any filter change goes back to page 1 (pagination is kept otherwise). */
   const update = (changes) => {
     const next = new URLSearchParams(sp);
     for (const [k, v] of Object.entries(changes)) { if (v === '' || v === null || v === undefined || (k === 'pagina' && v === 1)) next.delete(k); else next.set(k, String(v)); }
     if (!('pagina' in changes)) next.delete('pagina');
     setSp(next, { replace: true });
   };
-  // Debounced text (useSmartSearch.query) → URL (shareable and kept after editing)
   useEffect(() => {
     if ((sp.get('q') || '') !== search.query) update({ q: search.query });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search.query]);
-  // The server clamps a page beyond the end (e.g. after deleting results): keep the URL in sync
   useEffect(() => { if (data && data.page !== f.pagina) update({ pagina: data.page }); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const active = Boolean(search.text || f.proveedor || f.categoria || f.estado);
+  const active = Boolean(search.text || f.articulo || f.proveedor || f.categoria || f.estado);
   const clear = () => { search.clear(); setSp(new URLSearchParams(), { replace: true }); };
   const o = opts.data;
   const from = data?.total ? (data.page - 1) * data.limit + 1 : 0;
   const to = data ? Math.min(data.total, data.page * data.limit) : 0;
+  const n = (x) => ` (${fmtNum(x)})`;
 
   return (
     <>
       <PageHeader title="Productos" subtitle="Catálogo maestro del complejo: datos, imágenes, costo, IVA, utilidad y precio de venta."
         actions={<button className="btn-primary" onClick={() => setEditing({})}><Icon name="plus" />Nuevo producto</button>} />
 
-      <div className="card mb-4 grid gap-3 p-3 sm:p-4 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_210px_210px_150px_auto] lg:items-end">
-        <Field label="Buscar" className="md:col-span-2 lg:col-span-1">
-          <span className="relative block">
-            <Icon name="search" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-            <input className="input pl-10 pr-10" enterKeyHint="search" placeholder="Nombre, código o marca" value={search.text} onChange={search.onChange} aria-label="Buscar producto" />
-            {search.pending && <Spinner className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />}
-          </span>
-        </Field>
+      <div className="card mb-4 grid gap-3 p-3 sm:p-4 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_220px_220px_140px_auto] lg:items-end">
+        <ArticlePicker className="md:col-span-2 lg:col-span-1" search={search} filterParams={filterParams} selected={o?.articulo}
+          articuloId={f.articulo} onPick={(p) => { search.clear(); update({ articulo: p.id, q: '' }); }} onClearArticle={() => update({ articulo: '' })} />
         <Field label="Proveedor">
-          <select className="input" value={f.proveedor} onChange={(e) => update({ proveedor: e.target.value })} aria-label="Proveedor">
-            <option value="">Todos los proveedores</option>
-            {o?.sin_proveedor > 0 && <option value="none">Sin proveedor ({fmtNum(o.sin_proveedor)})</option>}
-            {o?.proveedores.map((p) => <option key={p.id} value={p.id}>{p.razon_social}{p.inactivo ? ' (inactivo)' : ''} · {fmtNum(p.productos)}</option>)}
+          <select className={`input ${opts.loading ? 'opacity-70' : ''}`} value={f.proveedor} onChange={(e) => update({ proveedor: e.target.value })} aria-label="Proveedor">
+            <option value="">Todos los proveedores{o ? n(o.total) : ''}</option>
+            {(o?.sin_proveedor > 0 || f.proveedor === 'none') && <option value="none">Sin proveedor{n(o?.sin_proveedor || 0)}</option>}
+            {o?.proveedores.map((p) => <option key={p.id} value={p.id}>{p.razon_social}{p.inactivo ? ' · inactivo' : ''}{n(p.productos)}</option>)}
           </select>
         </Field>
         <Field label="Categoría">
-          <select className="input" value={f.categoria} onChange={(e) => update({ categoria: e.target.value })} aria-label="Categoría">
-            <option value="">Todas las categorías</option>
-            {o?.sin_categoria > 0 && <option value="none">Sin categoría ({fmtNum(o.sin_categoria)})</option>}
-            {o?.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}{c.eliminada ? ' (eliminada)' : ''} · {fmtNum(c.productos)}</option>)}
+          <select className={`input ${opts.loading ? 'opacity-70' : ''}`} value={f.categoria} onChange={(e) => update({ categoria: e.target.value })} aria-label="Categoría">
+            <option value="">Todas las categorías{o ? n(o.total) : ''}</option>
+            {(o?.sin_categoria > 0 || f.categoria === 'none') && <option value="none">Sin categoría{n(o?.sin_categoria || 0)}</option>}
+            {o?.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}{c.eliminada ? ' · eliminada' : ''}{n(c.productos)}</option>)}
           </select>
         </Field>
         <Field label="Estado">
@@ -145,6 +146,59 @@ export default function Products() {
       {/* Saving reloads the SAME page with the same filters (they are in the URL) and refreshes the filter counts */}
       {editing && <ProductEditor productId={editing.id} onClose={() => setEditing(null)} onSaved={() => { reload(); opts.reload(); }} />}
     </>
+  );
+}
+
+/**
+ * "Artículo": free text that filters the grid (debounced) + suggestions compatible with the other filters
+ * (GET /products/suggest). Picking a suggestion selects that exact article (the provider/category options then only
+ * show the ones related to it). Keyboard: ↑ ↓ Enter Esc.
+ */
+function ArticlePicker({ className, search, filterParams, selected, articuloId, onPick, onClearArticle }) {
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const { product_id: _ignored, ...others } = filterParams; // suggestions: every filter except the article itself
+  const sug = useApi('/products/suggest', { params: { ...others, limit: 8 }, skip: !open || !search.active });
+  const list = sug.data || [];
+  const choose = (p) => { onPick(p); setOpen(false); };
+  return (
+    <Field label="Artículo" className={className}>
+      {articuloId ? (
+        <span className="flex min-h-[46px] items-center gap-2 rounded-xl border border-brand-400/40 bg-brand-400/10 px-3">
+          <Icon name="box" className="h-4 w-4 shrink-0 text-brand-300" />
+          <span className="min-w-0 flex-1 truncate text-sm text-white">{selected ? `${selected.nombre_producto} · ${selected.sku}` : `#${articuloId}`}</span>
+          <button type="button" className="-mr-1 rounded-lg p-1.5 text-slate-300 hover:text-white" onClick={onClearArticle} aria-label="Quitar artículo"><Icon name="x" className="h-4 w-4" /></button>
+        </span>
+      ) : (
+        <span className="relative block">
+          <Icon name="search" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+          <input className="input pl-10 pr-10" enterKeyHint="search" placeholder="Nombre, código o marca" value={search.text} autoComplete="off"
+            role="combobox" aria-expanded={open && list.length > 0} aria-controls="articulo-sugerencias" aria-label="Buscar artículo"
+            onChange={(e) => { search.onChange(e); setOpen(true); setHi(0); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setOpen(false);
+              if (!open || !list.length) return;
+              if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(h + 1, list.length - 1)); }
+              if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
+              if (e.key === 'Enter') { e.preventDefault(); choose(list[hi]); }
+            }} />
+          {(search.pending || sug.loading) && <Spinner className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />}
+          {open && search.active && (list.length > 0 || !sug.loading) && (
+            <ul id="articulo-sugerencias" role="listbox" className="scroll-area absolute inset-x-0 top-full z-20 mt-1 max-h-72 rounded-xl border border-white/10 bg-ink-850 py-1 shadow-2xl">
+              {list.length === 0 ? <li className="px-3 py-2 text-sm text-slate-500">Sin artículos compatibles con los filtros</li> : list.map((p, i) => (
+                <li key={p.id} role="option" aria-selected={i === hi}>
+                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => choose(p)} onMouseEnter={() => setHi(i)}
+                    className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm ${i === hi ? 'bg-white/[0.06]' : ''}`}>
+                    <span className="min-w-0"><span className="block truncate text-white">{p.nombre_producto}</span><span className="num text-xs text-slate-500">{p.sku}{p.marca ? ` · ${p.marca}` : ''}</span></span>
+                    {!p.activo && <Badge>Inactivo</Badge>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </span>
+      )}
+    </Field>
   );
 }
 
