@@ -81,6 +81,9 @@ t.patch('/providers/:id/status', admin, requirePerm('proveedores.gestionar'), ah
 t.delete('/providers/:id/permanent', admin, requirePerm('proveedores.gestionar'), ah(providers.purge));
 
 t.get('/products', staff, ah(products.list));
+// Productos screen: server-side search/filters/pagination (module permission; must be declared before /products/:id)
+t.get('/products/search', admin, requirePerm('productos.gestionar'), ah(products.search));
+t.get('/products/filters', admin, requirePerm('productos.gestionar'), ah(products.filters));
 t.post('/products', admin, requirePerm('productos.gestionar'), ah(products.create));
 t.put('/products/:id', admin, requirePerm('productos.gestionar'), ah(products.update));
 // Advanced product edit: main image + secondaries (limits in .env; physical deletion of the files)

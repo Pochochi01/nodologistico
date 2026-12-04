@@ -1,55 +1,165 @@
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useApi } from '../../hooks/useApi';
+import { useSmartSearch } from '../../hooks/useSmartSearch';
 import Icon from '../../components/Icon';
 import { Badge, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Spinner, Tabs, useToast } from '../../components/ui';
 import { fmtDate, fmtMoney, fmtNum } from '../../utils/format';
-import { smartFilter } from '../../utils/search';
 import { optimizeImage } from '../../utils/imageOptimize';
 
 const IVAS = [0, 2.5, 5, 10.5, 21, 27];
-const PAGE = 200;
+const PAGE_SIZE = 50;
+const NO_RESULTS = 'No se encontraron productos con los filtros seleccionados.';
 
+/**
+ * Productos — product master with server-side search and filters (GET /products/search):
+ * text (debounced, smart tokens) + provider + category + state, combinable, paginated on the server.
+ * The filters and the page live in the URL (?q=&proveedor=&categoria=&estado=&pagina=): editing a product (modal),
+ * saving, reloading the browser or going back keeps exactly the same list.
+ */
 export default function Products() {
-  const { data, loading, error, reload } = useApi('/products');
+  const [sp, setSp] = useSearchParams();
+  const search = useSmartSearch({ initial: sp.get('q') || '' });
+  const f = { proveedor: sp.get('proveedor') || '', categoria: sp.get('categoria') || '', estado: sp.get('estado') || '', pagina: Math.max(1, Number(sp.get('pagina')) || 1) };
+  const params = Object.fromEntries(Object.entries({
+    q: search.query, provider_id: f.proveedor, category_id: f.categoria, estado: f.estado, page: f.pagina, limit: PAGE_SIZE,
+  }).filter(([, v]) => v !== '' && v !== undefined));
+  const { data, loading, error, reload } = useApi('/products/search', { params });
+  const opts = useApi('/products/filters');
   const [editing, setEditing] = useState(null);
-  const [search, setSearch] = useState('');
-  const [limit, setLimit] = useState(PAGE);
-  const rows = useMemo(() => smartFilter(data, search, (p) => [p.nombre_producto, p.sku, p.marca]), [data, search]);
+
+  /** Updates URL params; any filter change goes back to page 1. */
+  const update = (changes) => {
+    const next = new URLSearchParams(sp);
+    for (const [k, v] of Object.entries(changes)) { if (v === '' || v === null || v === undefined || (k === 'pagina' && v === 1)) next.delete(k); else next.set(k, String(v)); }
+    if (!('pagina' in changes)) next.delete('pagina');
+    setSp(next, { replace: true });
+  };
+  // Debounced text (useSmartSearch.query) → URL (shareable and kept after editing)
+  useEffect(() => {
+    if ((sp.get('q') || '') !== search.query) update({ q: search.query });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search.query]);
+  // The server clamps a page beyond the end (e.g. after deleting results): keep the URL in sync
+  useEffect(() => { if (data && data.page !== f.pagina) update({ pagina: data.page }); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const active = Boolean(search.text || f.proveedor || f.categoria || f.estado);
+  const clear = () => { search.clear(); setSp(new URLSearchParams(), { replace: true }); };
+  const o = opts.data;
+  const from = data?.total ? (data.page - 1) * data.limit + 1 : 0;
+  const to = data ? Math.min(data.total, data.page * data.limit) : 0;
+
   return (
     <>
       <PageHeader title="Productos" subtitle="Catálogo maestro del complejo: datos, imágenes, costo, IVA, utilidad y precio de venta."
         actions={<button className="btn-primary" onClick={() => setEditing({})}><Icon name="plus" />Nuevo producto</button>} />
-      <label className="relative mb-4 block">
-        <Icon name="search" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-        <input className="input pl-10" placeholder="Buscar por nombre, código o marca" value={search} onChange={(e) => { setSearch(e.target.value); setLimit(PAGE); }} aria-label="Buscar producto" />
-      </label>
-      <ErrorBox error={error} />
-      {loading && !data ? <Loading /> : rows.length === 0 ? <Empty icon="box" title="Sin productos" /> : (
-        <div className="table-wrap">
-          <table className="tbl">
-            <thead><tr><th className="w-14" /><th>SKU</th><th>Producto</th><th>UM</th><th className="text-right">Costo</th><th className="text-right">Precio venta</th><th className="text-right">Stock</th><th>Próx. vto.</th><th>Estado</th><th /></tr></thead>
-            <tbody>
-              {rows.slice(0, limit).map((p) => (
-                <tr key={p.id}>
-                  <td>{p.imagen ? <img src={p.imagen} alt="" loading="lazy" decoding="async" className="h-10 w-10 rounded-lg bg-white object-contain" /> : <span className="grid h-10 w-10 place-items-center rounded-lg bg-white/[0.04] text-slate-600"><Icon name="box" className="h-4 w-4" /></span>}</td>
-                  <td className="num text-slate-400">{p.sku}</td>
-                  <td className="font-medium text-white">{p.nombre_producto}{p.marca && <span className="block text-xs font-normal text-slate-500">{p.marca}</span>}</td>
-                  <td>{p.unidad_medida}</td>
-                  <td className="num text-right">{fmtMoney(p.costo_base)}</td>
-                  <td className="num text-right text-white">{p.precio_venta != null ? fmtMoney(p.precio_venta) : <span className="text-slate-600">—</span>}</td>
-                  <td className={`num text-right ${Number(p.stock_total) === 0 ? 'text-rose-300' : ''}`}>{fmtNum(p.stock_total)}</td>
-                  <td>{fmtDate(p.proximo_vencimiento)}</td>
-                  <td><Badge tone={p.activo ? 'emerald' : 'slate'}>{p.activo ? 'Activo' : 'Inactivo'}</Badge></td>
-                  <td className="text-right"><button className="btn-ghost min-h-[36px] px-3 text-xs" onClick={() => setEditing(p)}>Editar</button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+
+      <div className="card mb-4 grid gap-3 p-3 sm:p-4 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_210px_210px_150px_auto] lg:items-end">
+        <Field label="Buscar" className="md:col-span-2 lg:col-span-1">
+          <span className="relative block">
+            <Icon name="search" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input className="input pl-10 pr-10" enterKeyHint="search" placeholder="Nombre, código o marca" value={search.text} onChange={search.onChange} aria-label="Buscar producto" />
+            {search.pending && <Spinner className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />}
+          </span>
+        </Field>
+        <Field label="Proveedor">
+          <select className="input" value={f.proveedor} onChange={(e) => update({ proveedor: e.target.value })} aria-label="Proveedor">
+            <option value="">Todos los proveedores</option>
+            {o?.sin_proveedor > 0 && <option value="none">Sin proveedor ({fmtNum(o.sin_proveedor)})</option>}
+            {o?.proveedores.map((p) => <option key={p.id} value={p.id}>{p.razon_social}{p.inactivo ? ' (inactivo)' : ''} · {fmtNum(p.productos)}</option>)}
+          </select>
+        </Field>
+        <Field label="Categoría">
+          <select className="input" value={f.categoria} onChange={(e) => update({ categoria: e.target.value })} aria-label="Categoría">
+            <option value="">Todas las categorías</option>
+            {o?.sin_categoria > 0 && <option value="none">Sin categoría ({fmtNum(o.sin_categoria)})</option>}
+            {o?.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}{c.eliminada ? ' (eliminada)' : ''} · {fmtNum(c.productos)}</option>)}
+          </select>
+        </Field>
+        <Field label="Estado">
+          <select className="input" value={f.estado} onChange={(e) => update({ estado: e.target.value })} aria-label="Estado">
+            <option value="">Todos</option><option value="activo">Activos</option><option value="inactivo">Inactivos</option>
+          </select>
+        </Field>
+        <button type="button" className="btn-ghost w-full lg:w-auto" disabled={!active} onClick={clear}><Icon name="x" />Limpiar filtros</button>
+      </div>
+
+      <ErrorBox error={error || opts.error} />
+      {loading && !data ? <Loading /> : !data?.items.length ? (
+        <Empty icon="box" title={active ? NO_RESULTS : 'Sin productos'}>
+          {active ? <button type="button" className="text-brand-400 hover:text-brand-300" onClick={clear}>Limpiar filtros</button> : 'Cargá el primer producto con "Nuevo producto".'}
+        </Empty>
+      ) : (
+        <div className={`transition-opacity duration-150 ${loading ? 'opacity-60' : ''}`} aria-busy={loading}>
+          <p className="mb-2 text-xs text-slate-400" role="status">{fmtNum(from)}–{fmtNum(to)} de {fmtNum(data.total)} producto{data.total === 1 ? '' : 's'}{active ? ' con los filtros seleccionados' : ''}</p>
+          {/* Phones / small tablets: cards */}
+          <ul className="space-y-2 md:hidden">
+            {data.items.map((p) => (
+              <li key={p.id} className="card flex items-center gap-3 p-3">
+                <Thumb src={p.imagen} />
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 font-medium leading-snug text-white">{p.nombre_producto}</p>
+                  <p className="num truncate text-xs text-slate-500">{p.sku}{p.marca ? ` · ${p.marca}` : ''}</p>
+                  <p className="truncate text-xs text-slate-500"><Meta p={p} /></p>
+                  <p className="num mt-0.5 text-sm text-white">{p.precio_venta != null ? fmtMoney(p.precio_venta) : '—'} <span className={`text-xs ${p.stock_total === 0 ? 'text-rose-300' : 'text-slate-400'}`}>· stock {fmtNum(p.stock_total)}</span></p>
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-2">
+                  {!p.activo && <Badge>Inactivo</Badge>}
+                  <button className="btn-ghost min-h-[40px] px-3 text-xs" onClick={() => setEditing(p)}>Editar</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {/* Tablet / desktop: table */}
+          <div className="table-wrap hidden md:block">
+            <table className="tbl">
+              <thead><tr><th className="w-14" /><th>SKU</th><th>Producto</th><th>Proveedor · Categoría</th><th className="text-right">Costo</th><th className="text-right">Precio venta</th><th className="text-right">Stock</th><th>Próx. vto.</th><th>Estado</th><th /></tr></thead>
+              <tbody>
+                {data.items.map((p) => (
+                  <tr key={p.id}>
+                    <td><Thumb src={p.imagen} /></td>
+                    <td className="num text-slate-400">{p.sku}</td>
+                    <td className="font-medium text-white">{p.nombre_producto}{p.marca && <span className="block text-xs font-normal text-slate-500">{p.marca} · {p.unidad_medida}</span>}</td>
+                    <td className="max-w-[220px] text-xs text-slate-400"><Meta p={p} /></td>
+                    <td className="num text-right">{fmtMoney(p.costo_base)}</td>
+                    <td className="num text-right text-white">{p.precio_venta != null ? fmtMoney(p.precio_venta) : <span className="text-slate-600">—</span>}</td>
+                    <td className={`num text-right ${p.stock_total === 0 ? 'text-rose-300' : ''}`}>{fmtNum(p.stock_total)}</td>
+                    <td>{fmtDate(p.proximo_vencimiento)}</td>
+                    <td><Badge tone={p.activo ? 'emerald' : 'slate'}>{p.activo ? 'Activo' : 'Inactivo'}</Badge></td>
+                    <td className="text-right"><button className="btn-ghost min-h-[36px] px-3 text-xs" onClick={() => setEditing(p)}>Editar</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {data.pages > 1 && (
+            <nav className="mt-3 flex items-center justify-between gap-2" aria-label="Paginación">
+              <button type="button" className="btn-ghost" disabled={data.page <= 1 || loading} onClick={() => update({ pagina: data.page - 1 })}><Icon name="back" />Anterior</button>
+              <span className="num text-sm text-slate-400">Página {fmtNum(data.page)} de {fmtNum(data.pages)}</span>
+              <button type="button" className="btn-ghost" disabled={data.page >= data.pages || loading} onClick={() => update({ pagina: data.page + 1 })}>Siguiente<Icon name="arrow" /></button>
+            </nav>
+          )}
         </div>
       )}
-      {rows.length > limit && <button type="button" className="btn-ghost mt-3 w-full" onClick={() => setLimit((l) => l + PAGE)}>Mostrar más ({fmtNum(rows.length - limit)} restantes)</button>}
-      {editing && <ProductEditor productId={editing.id} onClose={() => setEditing(null)} onSaved={reload} />}
+      {/* Saving reloads the SAME page with the same filters (they are in the URL) and refreshes the filter counts */}
+      {editing && <ProductEditor productId={editing.id} onClose={() => setEditing(null)} onSaved={() => { reload(); opts.reload(); }} />}
+    </>
+  );
+}
+
+const Thumb = ({ src }) => (src
+  ? <img src={src} alt="" loading="lazy" decoding="async" className="h-10 w-10 shrink-0 rounded-lg bg-white object-contain" />
+  : <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-white/[0.04] text-slate-600"><Icon name="box" className="h-4 w-4" /></span>);
+
+/** Provider(s) and category, tolerant to missing data (no provider, no category, deleted / inactive ones). */
+function Meta({ p }) {
+  const provs = p.proveedores || [];
+  return (
+    <>
+      {provs.length ? provs.map((v, i) => <span key={v.id} className={v.inactivo ? 'text-slate-600 line-through' : ''}>{i ? ', ' : ''}{v.razon_social}</span>) : <span className="text-slate-600">Sin proveedor</span>}
+      {' · '}
+      {p.categoria ? <span className={p.categoria_eliminada ? 'text-slate-600 line-through' : ''}>{p.categoria}</span> : <span className="text-slate-600">Sin categoría</span>}
     </>
   );
 }

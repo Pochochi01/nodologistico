@@ -6,6 +6,7 @@ import { cleanText } from '../utils/text.js';
 import { createBaseList, resolvePriceTarget } from '../services/productImport.js';
 import { MAX_IMAGES_PER_PRODUCT } from '../services/media.js';
 import * as images from '../services/productImages.js';
+import { productFilters, searchProducts } from '../services/productSearch.js';
 
 /** VAT rates allowed by the schema (ck_products_iva). */
 const IVAS = [0, 2.5, 5, 10.5, 21, 27];
@@ -30,6 +31,17 @@ export async function list(req, res) {
       ORDER BY p.nombre_producto`,
     [target.list?.id ?? 0, req.complexId],
   ).then((rows) => rows.map(({ imagen_archivo: a, ...r }) => ({ ...r, imagen: a ? `/uploads/${req.complexId}/${a}_t.webp` : null }))));
+}
+
+/** GET /products/search — Productos screen: filters (text, provider, category, state) + pagination on the server. */
+export async function search(req, res) {
+  res.json(await searchProducts(pool, req.complexId, req.query));
+}
+
+/** GET /products/filters — provider and category options with their product counts (this complex only). */
+export async function filters(req, res) {
+  res.set('Cache-Control', 'no-store');
+  res.json(await productFilters(pool, req.complexId));
 }
 
 /** GET /products/:id — data for the advanced edit modal (product, images, current sale price and target list). */

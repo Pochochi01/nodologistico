@@ -2060,3 +2060,92 @@ test('Control operativo configurable: el Encargado de Depósito lo recibe por pe
   // Administrators keep it (granted by 019 to every administrator role)
   assert.ok((await call('GET', '/auth/me', 'adm')).j.modulos.some((m) => m.key === 'control-operativo' && m.to === '/app/control-operativo'));
 });
+
+// ------------------------------------------------------------ Productos: búsqueda y filtros en el servidor
+
+test('Productos: filtros por texto, proveedor y categoría combinables, paginación, datos inconsistentes, aislamiento y rendimiento', async () => {
+  const tag = `F${Date.now() % 1e6}`;
+  const mkProv = async (n) => (await call('POST', '/providers', 'adm', { razon_social: `${tag} ${n}`, cuit: `30-${String(Date.now()).slice(-8)}-${n.length % 10}` })).j.id;
+  const pA = await mkProv('Coca'); await new Promise((r) => setTimeout(r, 5)); const pB = await mkProv('Arcor');
+  assert.ok(pA && pB);
+  assert.equal((await call('PATCH', `/providers/${pB}/status`, 'adm', { estado: 'INACTIVO' })).s, 200);
+  const cat = async (n) => (await call('POST', '/catalog-admin/categories', 'adm', { nombre: `${tag} ${n}` })).j.id;
+  const cBeb = await cat('Bebidas'); const cLim = await cat('Limpieza'); const cDel = await cat('Vieja');
+  const mk = async (sku, nombre, category_id) => (await call('POST', '/products', 'adm', { sku: `${tag}${sku}`, nombre_producto: `${tag} ${nombre}`, costo_base: 10, category_id })).j.id;
+  const a = await mk('A', 'Gaseosa cola 2L', cBeb);
+  const b = await mk('B', 'Alfajor triple', cBeb);
+  const c = await mk('C', 'Lavandina 1L', cLim);
+  const d = await mk('D', 'Huérfano sin datos', null);
+  const e = await mk('E', 'Producto de categoría eliminada', cDel);
+  await db.query('INSERT INTO product_providers (product_id, provider_id) VALUES (?,?),(?,?),(?,?)', [a, pA, b, pB, c, pA]);
+  assert.equal((await call('DELETE', `/catalog-admin/categories/${cDel}`, 'adm')).s, 200);
+  // Deleting a category detaches its products (app rule); simulate legacy/inconsistent data: a product still pointing to it
+  assert.equal((await one('SELECT category_id FROM products WHERE id = ?', [e])).category_id, null);
+  await db.query('UPDATE products SET category_id = ? WHERE id = ?', [cDel, e]);
+
+  const find = async (qs, who = 'adm') => {
+    const r = await call('GET', `/products/search?q=${encodeURIComponent(tag)}&limit=100&${qs}`, who);
+    assert.equal(r.s, 200, `${qs}: ${JSON.stringify(r.j)}`);
+    return r.j.items.map((x) => x.id).sort();
+  };
+  const ids = (...x) => x.sort();
+  // text only
+  assert.deepEqual(await find(''), ids(a, b, c, d, e));
+  // provider · category · combined · orphans
+  assert.deepEqual(await find(`provider_id=${pA}`), ids(a, c));
+  assert.deepEqual(await find(`category_id=${cBeb}`), ids(a, b));
+  assert.deepEqual(await find(`provider_id=${pA}&category_id=${cBeb}`), ids(a), 'provider + category');
+  assert.deepEqual(await find(`provider_id=${pB}`), ids(b), 'inactive provider still filterable');
+  assert.deepEqual(await find('provider_id=none'), ids(d, e));
+  assert.deepEqual(await find('category_id=none'), ids(d));
+  assert.deepEqual(await find(`category_id=${cDel}`), ids(e), 'deleted category still reachable');
+  // text + filters, tokens in any order
+  const r = await call('GET', `/products/search?q=${encodeURIComponent(`cola ${tag}`)}&category_id=${cBeb}`, 'adm');
+  assert.deepEqual(r.j.items.map((x) => x.id), [a]);
+  const row = r.j.items[0];
+  assert.equal(row.categoria, `${tag} Bebidas`); assert.equal(row.proveedores[0].razon_social, `${tag} Coca`);
+  assert.ok(!('costo_base' in row) || typeof row.costo_base === 'number');
+  assert.ok(!('descripcion' in row) && !('observaciones' in row), 'only the needed columns');
+  const eRow = (await call('GET', `/products/search?q=${encodeURIComponent(tag)}&category_id=${cDel}`, 'adm')).j.items[0];
+  assert.equal(eRow.categoria_eliminada, true);
+  assert.equal((await call('GET', `/products/search?q=${encodeURIComponent(tag)}&provider_id=${pB}`, 'adm')).j.items[0].proveedores[0].inactivo, true);
+  // filter options with counts, deleted/inactive flagged
+  const fo = (await call('GET', '/products/filters', 'adm')).j;
+  assert.equal(fo.proveedores.find((x) => x.id === pB).inactivo, true);
+  assert.equal(fo.proveedores.find((x) => x.id === pA).productos, 2);
+  assert.equal(fo.categorias.find((x) => x.id === cDel).eliminada, true);
+  assert.ok(fo.sin_proveedor >= 2 && fo.sin_categoria >= 1);
+  // pagination: page 2 of 1-per-page, out-of-range page clamped, invalid values
+  const p2 = (await call('GET', `/products/search?q=${encodeURIComponent(tag)}&limit=2&page=2`, 'adm')).j;
+  assert.equal(p2.total, 5); assert.equal(p2.pages, 3); assert.equal(p2.page, 2); assert.equal(p2.items.length, 2);
+  assert.equal((await call('GET', `/products/search?q=${encodeURIComponent(tag)}&limit=2&page=99`, 'adm')).j.page, 3);
+  assert.equal((await call('GET', '/products/search?provider_id=abc', 'adm')).s, 400);
+  // editing keeps working and the edited product is still found with the same filters
+  assert.equal((await call('PUT', `/products/${a}`, 'adm', { sku: `${tag}A`, nombre_producto: `${tag} Gaseosa cola 2,25L`, costo_base: 12, category_id: cBeb })).s, 200);
+  assert.deepEqual(await find(`provider_id=${pA}&category_id=${cBeb}`), ids(a));
+  // security: other complex never sees this complex's data, even with its ids; PV / operario cannot use the screen
+  assert.equal((await call('GET', `/products/search?provider_id=${pA}`, 'admSur')).j.total, 0);
+  assert.equal((await call('GET', `/products/search?category_id=${cBeb}`, 'admSur')).j.total, 0);
+  assert.ok(!(await call('GET', '/products/filters', 'admSur')).j.proveedores.some((x) => x.id === pA));
+  assert.equal((await call('GET', '/products/search', 'pv1')).s, 403);
+  assert.equal((await call('GET', '/products/filters', 'op')).s, 403);
+
+  // volume: 5000 products in a complex → one page in well under a second (indexes of migration 020)
+  const cx = (await call('GET', '/auth/me', 'adm')).j.complex_id;
+  const bulk = Array.from({ length: 5000 }, (_, i) => [cx, `${tag}V${i}`, `${tag} Volumen ${String(i).padStart(4, '0')}`, 1, i % 2 ? cBeb : cLim]);
+  await db.query('INSERT INTO products (complex_id, sku, nombre_producto, costo_base, category_id) VALUES ?', [bulk]);
+  for (const qs of ['', `category_id=${cLim}`, `q=${encodeURIComponent('volumen 4999')}`, `provider_id=${pA}&category_id=${cBeb}`, 'page=60']) {
+    const t0 = performance.now();
+    const res = await call('GET', `/products/search?${qs}&limit=50`, 'adm');
+    const ms = performance.now() - t0;
+    assert.equal(res.s, 200);
+    assert.ok(ms < 1500, `${qs || 'sin filtros'}: ${ms.toFixed(0)} ms`);
+  }
+  assert.equal((await call('GET', `/products/search?q=${encodeURIComponent('volumen 4999')}`, 'adm')).j.items[0].sku, `${tag}V4999`);
+  await db.query('ANALYZE TABLE products'); // InnoDB refreshes statistics by itself in production; here right after the bulk load
+  const explain = async (sql, p) => { const [plan] = await db.query(`EXPLAIN ${sql}`, p); return String(plan[0].EXPLAIN ?? plan[0].key); }; // MySQL 9: TREE format
+  const byCat = await explain('SELECT p.id FROM products p WHERE p.complex_id = ? AND p.category_id = ? ORDER BY p.nombre_producto, p.id LIMIT 50', [cx, cLim]);
+  const deep = await explain('SELECT p.id FROM products p WHERE p.complex_id = ? ORDER BY p.nombre_producto, p.id LIMIT 50 OFFSET 2950', [cx]);
+  assert.doesNotMatch(byCat, /Table scan/, byCat);
+  assert.match(deep, /ix_products_complex_nombre/, `deep page through the 020 index (${deep})`);
+});
