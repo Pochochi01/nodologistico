@@ -18,15 +18,17 @@ export function requireFields(body, fields) {
 }
 
 export function errorHandler(err, req, res, _next) {
-  if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'Registro duplicado' });
-  if (err.code === 'ER_ROW_IS_REFERENCED_2') return res.status(409).json({ error: 'El registro está en uso y no puede eliminarse' });
-  if (err.code === 'ER_NO_REFERENCED_ROW_2') return res.status(400).json({ error: 'Referencia inválida' });
-  if (err.code === 'ER_CHECK_CONSTRAINT_VIOLATED') return res.status(400).json({ error: 'Valor fuera de rango' });
+  if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ success: false, message: 'Registro duplicado', error: 'Registro duplicado' });
+  if (err.code === 'ER_ROW_IS_REFERENCED_2') return res.status(409).json({ success: false, message: 'El registro está en uso y no puede eliminarse', error: 'El registro está en uso y no puede eliminarse' });
+  if (err.code === 'ER_NO_REFERENCED_ROW_2') return res.status(400).json({ success: false, message: 'Referencia inválida', error: 'Referencia inválida' });
+  if (err.code === 'ER_CHECK_CONSTRAINT_VIOLATED') return res.status(400).json({ success: false, message: 'Valor fuera de rango', error: 'Valor fuera de rango' });
   if (err.code === 'ER_LOCK_DEADLOCK' || err.code === 'ER_LOCK_WAIT_TIMEOUT') {
     logError(err, req);
-    return res.status(409).json({ error: 'Operación concurrente sobre el mismo stock, reintente' });
+    return res.status(409).json({ success: false, message: 'Operación concurrente sobre el mismo stock, reintente', error: 'Operación concurrente sobre el mismo stock, reintente' });
   }
   const status = err.status || 500;
   if (status === 500) logError(err, req);
-  res.status(status).json({ error: status === 500 ? 'Error interno del servidor' : err.message, details: err.details });
+  const message = status === 500 ? 'Error interno del servidor' : err.message;
+  // Uniform shape { success: false, message } (+ the historical `error` key the client already reads)
+  res.status(status).json({ success: false, message, error: message, details: err.details });
 }

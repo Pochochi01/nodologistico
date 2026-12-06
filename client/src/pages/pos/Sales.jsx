@@ -130,10 +130,21 @@ export function SaleDetail({ id, onClose, onChanged }) {
 
           <div className="flex flex-wrap gap-2">
             <a className="btn-ghost" href={`/imprimir/venta/${s.id}/ticket`} target="_blank" rel="noreferrer">Imprimir comprobante</a>
-            {s.estado !== 'ANULADA' && !voiding && (can('ventas.crear') || isAdmin) && <button className="btn-danger" onClick={() => setVoiding(true)}>Anular…</button>}
+            {s.anulable && !voiding && (can('ventas.crear') || isAdmin) && <button className="btn-danger" onClick={() => setVoiding(true)}>Anular…</button>}
+            {s.anulacion_bloqueada && (can('ventas.crear') || isAdmin) && (
+              <button type="button" className="btn-danger cursor-not-allowed opacity-40" disabled aria-disabled="true"
+                title={s.anulacion_bloqueada.mensaje} aria-describedby="void-locked">Anular…</button>
+            )}
           </div>
+          {s.anulacion_bloqueada && (
+            // Visible text (not only a tooltip): on touch devices there is no hover
+            <p id="void-locked" role="note" className="flex items-start gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-sm text-emerald-200">
+              <span aria-hidden="true">🔒</span>
+              <span>{s.anulacion_bloqueada.mensaje}<span className="block text-xs text-slate-400">{s.anulacion_bloqueada.motivo}{s.anulacion_bloqueada.fecha_revision ? ` · ${fmtDateTime(s.anulacion_bloqueada.fecha_revision)}` : ''}</span></span>
+            </p>
+          )}
 
-          {voiding && (
+          {voiding && s.anulable && (
             <form onSubmit={doVoid} className="space-y-3 rounded-2xl border border-rose-500/20 p-4">
               <p className="text-sm text-slate-300">Dejá las cantidades vacías para anular todo lo pendiente. {s.condicion === 'CONTADO' ? 'Se registra una devolución en efectivo en la caja.' : 'Se genera una nota de crédito en la cuenta corriente.'}</p>
               <Field label="Motivo"><input className="input" required value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Field>

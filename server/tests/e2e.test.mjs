@@ -2256,3 +2256,71 @@ test('Productos: filtros dependientes (facetas) en cualquier orden, sugerencias 
   assert.ok((await call('GET', `/products/suggest?q=${encodeURIComponent('masivo 599')}&provider_id=${coca}`, 'adm')).j.length > 0);
   assert.ok(performance.now() - t0 < 1500);
 });
+
+test('Anulación bloqueada: una venta de caja auditada y aprobada no se anula por UI, API ni código; el intento queda auditado', async () => {
+  const reg = (await call('GET', '/registers', 'pv1')).j[0];
+  const session = async () => (await call('GET', `/registers/${reg.id}/session`, 'pv1')).j;
+  if (reg.session_id) { const s0 = await session(); await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: Math.max(0, s0.efectivo_esperado) }); }
+  assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 0 })).s, 201);
+  const sid = (await session()).id;
+  const prod = (await call('GET', `/pos-catalog?register_id=${reg.id}`, 'pv1')).j.find((p) => p.stock >= 3);
+  const maria = (await call('GET', '/customers?q=28111222', 'pv1')).j[0];
+  const sell = async () => {
+    const items = [{ product_id: prod.id, cantidad: 1 }];
+    const total = (await call('POST', '/sales/quote', 'pv1', { register_id: reg.id, items })).j.total;
+    return (await call('POST', '/sales', 'pv1', { register_id: reg.id, customer_id: maria.id, items, pagos: [{ metodo: 'EFECTIVO', monto: total }] })).j;
+  };
+  const a = await sell(); const b = await sell(); const c = await sell();
+  const detail = async (id, who = 'adm') => (await call('GET', `/sales/${id}`, who)).j;
+
+  // Not audited: voidable (pending / not reviewed sales are unaffected)
+  assert.equal((await detail(a.id)).anulable, true);
+  assert.equal((await detail(a.id)).anulacion_bloqueada, null);
+  // A partial count (arqueo) of the OPEN session approved does not block
+  assert.equal((await call('POST', '/controls', 'adm', { cash_session_id: sid, caja_abierta: true, resultado: 'APROBADO', recaudacion_informada: 0, observaciones: 'arqueo parcial' })).s, 201);
+  assert.equal((await detail(a.id)).anulable, true, 'arqueo de caja abierta no bloquea');
+  assert.equal((await call('POST', `/sales/${a.id}/void`, 'adm', { motivo: 'antes de auditar' })).s, 200, 'non-audited sale can be voided');
+
+  const s1 = await session();
+  assert.equal((await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: s1.efectivo_esperado })).s, 200);
+  // OBSERVADO does not block either (the sale may still need a correction)
+  assert.equal((await call('POST', '/controls', 'adm', { cash_session_id: sid, caja_abierta: false, resultado: 'OBSERVADO', observaciones: 'ver' })).s, 201);
+  assert.equal((await detail(b.id)).anulable, true);
+
+  // Audited and APPROVED → blocked
+  assert.equal((await call('POST', '/controls', 'adm', { cash_session_id: sid, caja_abierta: false, resultado: 'APROBADO', observaciones: 'auditada' })).s, 201);
+  const d = await detail(b.id);
+  assert.equal(d.anulable, false);
+  assert.equal(d.anulacion_bloqueada.mensaje, 'La venta ya fue auditada y aprobada. No puede ser anulada.');
+  assert.equal((await detail(b.id, 'pv1')).anulable, false, 'same flag for the POS');
+
+  assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 1000 })).s, 201); // a cash register open for a refund would not help
+  const stock0 = await one('SELECT stock_actual FROM pos_stock WHERE product_id = ? AND point_of_sale_id = ?', [prod.id, reg.point_of_sale_id]);
+  const auditBefore = (await one("SELECT COUNT(*) AS n FROM audit_log WHERE entidad = 'sale' AND entidad_id = ? AND accion = 'ANULACION_BLOQUEADA'", [b.id])).n;
+  // Administrator by permission, total and partial
+  let r = await call('POST', `/sales/${b.id}/void`, 'adm', { motivo: 'postman' });
+  assert.equal(r.s, 409);
+  assert.equal(r.j.success, false);
+  assert.equal(r.j.message, 'La venta ya fue auditada y aprobada. No puede ser anulada.');
+  assert.equal((await call('POST', `/sales/${b.id}/void`, 'adm', { motivo: 'parcial', items: [{ product_id: prod.id, cantidad: 1 }] })).s, 409);
+  // Cashier with a valid authorization code: blocked, and the code is NOT consumed
+  const code = (await call('POST', '/authorization-codes', 'adm', { motivo: 'probar bloqueo' })).j;
+  assert.equal((await call('POST', `/sales/${c.id}/void`, 'pv1', { motivo: 'con código', codigo: code.codigo })).s, 409);
+  assert.equal((await one('SELECT estado FROM authorization_codes WHERE id = ?', [code.id])).estado, 'VIGENTE', 'code not consumed');
+  // Nothing changed
+  assert.equal((await one('SELECT estado FROM sales WHERE id = ?', [b.id])).estado, 'CERRADA');
+  assert.equal(Number((await one('SELECT SUM(cantidad_anulada) AS n FROM sale_items WHERE sale_id IN (?,?)', [b.id, c.id])).n), 0);
+  assert.deepEqual(await one('SELECT stock_actual FROM pos_stock WHERE product_id = ? AND point_of_sale_id = ?', [prod.id, reg.point_of_sale_id]), stock0);
+  // Blocked attempts are audited (user, role, sale, date, reason)
+  const logs = (await db.query("SELECT user_id, detalle, created_at FROM audit_log WHERE entidad = 'sale' AND entidad_id = ? AND accion = 'ANULACION_BLOQUEADA' ORDER BY id", [b.id]))[0];
+  assert.equal(logs.length - auditBefore, 2);
+  const det = typeof logs[0].detalle === 'string' ? JSON.parse(logs[0].detalle) : logs[0].detalle;
+  assert.ok(det.rol);
+  assert.ok(det.motivo_bloqueo && logs[0].user_id && logs[0].created_at);
+  const pvLog = await one("SELECT detalle FROM audit_log WHERE entidad = 'sale' AND entidad_id = ? AND accion = 'ANULACION_BLOQUEADA'", [c.id]);
+  assert.equal((typeof pvLog.detalle === 'string' ? JSON.parse(pvLog.detalle) : pvLog.detalle).rol, 'PUNTO_VENTA');
+  // Other complex: still 404 (no information leak)
+  assert.equal((await call('POST', `/sales/${b.id}/void`, 'admSur', { motivo: 'x' })).s, 404);
+  const s2 = await session();
+  assert.equal((await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: s2.efectivo_esperado })).s, 200);
+});

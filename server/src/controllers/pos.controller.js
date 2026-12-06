@@ -4,7 +4,7 @@ import { round2 } from '../utils/items.js';
 import { audit, auditChange, listAudit } from '../services/audit.js';
 import { emitEvent } from '../services/events.js';
 import {
-  assertPosScope, createSale, customerBalance, generateAuthCode, openSessionFor, priceSale, voidSale,
+  assertPosScope, createSale, customerBalance, generateAuthCode, openSessionFor, priceSale, saleVoidLock, VOID_BLOCKED_MESSAGE, voidSale,
 } from '../services/pos.js';
 import { EFFECTIVE_PRICES_SQL } from '../services/pricing.js';
 import { sessionSummary } from '../services/cashSession.js';
@@ -161,11 +161,12 @@ export async function detail(req, res) {
        JOIN cash_registers r ON r.id = s.register_id JOIN points_of_sale pos ON pos.id = s.point_of_sale_id
       WHERE s.id = ? AND s.complex_id = ?`, [req.params.id, req.complexId]);
   if (!s || (req.user.rol === 'PUNTO_VENTA' && s.point_of_sale_id !== req.user.point_of_sale_id)) throw new HttpError(404, 'Venta no encontrada');
-  const [items, pagos, cuenta, auditoria] = await Promise.all([
+  const [items, pagos, cuenta, auditoria, bloqueo] = await Promise.all([
     query(`SELECT si.*, p.sku, p.nombre_producto, p.unidad_medida FROM sale_items si JOIN products p ON p.id = si.product_id WHERE si.sale_id = ? ORDER BY p.nombre_producto`, [s.id]),
     query(`SELECT py.id, py.metodo, py.monto, py.concepto, py.created_at, u.nombre AS usuario FROM payments py JOIN users u ON u.id = py.user_id WHERE py.sale_id = ? ORDER BY py.id`, [s.id]),
     query(`SELECT id, tipo, debe, haber, descripcion, created_at FROM customer_ledger WHERE sale_id = ? ORDER BY id`, [s.id]),
     listAudit(pool, { entidad: 'sale', entidadId: s.id }),
+    saleVoidLock(pool, s.id),
   ]);
   // IVA discriminado sobre lo vigente (descontando anulaciones), prorrateando el descuento global
   const bruto = items.reduce((a, i) => a + Number(i.total), 0);
@@ -175,11 +176,31 @@ export async function detail(req, res) {
     const final = Number(i.precio_unitario) * (i.cantidad - i.cantidad_anulada) * factor;
     iva[i.alicuota_iva] = round2((iva[i.alicuota_iva] || 0) + final - final / (1 + Number(i.alicuota_iva) / 100));
   }
-  res.json({ ...s, items, pagos, cuenta, auditoria, iva_vigente: Object.entries(iva).map(([alicuota, monto]) => ({ alicuota: Number(alicuota), monto })) });
+  // anulable/anulacion_bloqueada: only for display; the rule is enforced again by POST /sales/:id/void
+  res.json({ ...s, anulable: !bloqueo && s.estado !== 'ANULADA', anulacion_bloqueada: bloqueo ? { ...bloqueo, mensaje: VOID_BLOCKED_MESSAGE } : null,
+    items, pagos, cuenta, auditoria, iva_vigente: Object.entries(iva).map(([alicuota, monto]) => ({ alicuota: Number(alicuota), monto })) });
 }
 
 export async function voidSaleHandler(req, res) {
-  const r = await withTransaction(async (conn) => {
+  let r;
+  try {
+    r = await voidTx(req);
+  } catch (e) {
+    // Blocked attempt on an audited/approved sale: recorded OUTSIDE the rolled-back transaction so it persists
+    if (e.voidBlocked) {
+      const { sale, lock } = e.voidBlocked;
+      await audit(pool, req, { entidad: 'sale', entidadId: sale.id, accion: 'ANULACION_BLOQUEADA', estadoAnterior: sale.estado, estadoNuevo: sale.estado,
+        detalle: { usuario: req.user.nombre ?? null, rol: req.user.rol, motivo_bloqueo: lock.motivo, revision_id: lock.revision_id,
+          fecha_revision: lock.fecha_revision, motivo_solicitado: req.body?.motivo ?? null, con_codigo: Boolean(req.body?.codigo) } });
+    }
+    throw e;
+  }
+  emitSale(req, { type: 'void', id: r.sale.id, point_of_sale_id: r.sale.point_of_sale_id });
+  res.json({ ok: true, estado: r.estado, monto: r.monto, devolucion: r.devolucion, nota_credito: r.notaCredito });
+}
+
+function voidTx(req) {
+  return withTransaction(async (conn) => {
     const out = await voidSale(conn, req, Number(req.params.id), req.body || {});
     await audit(conn, req, { entidad: 'sale', entidadId: out.sale.id, accion: out.estado === 'ANULADA' ? 'ANULACION' : 'ANULACION_PARCIAL',
       estadoAnterior: out.sale.estado, estadoNuevo: out.estado,
@@ -188,8 +209,6 @@ export async function voidSaleHandler(req, res) {
       detalle: { motivo: req.body.motivo, codigo_autorizacion_id: out.codeId, autorizado_por: out.codeId ? 'codigo' : 'permiso' } });
     return out;
   });
-  emitSale(req, { type: 'void', id: r.sale.id, point_of_sale_id: r.sale.point_of_sale_id });
-  res.json({ ok: true, estado: r.estado, monto: r.monto, devolucion: r.devolucion, nota_credito: r.notaCredito });
 }
 
 // ================================================================ CÓDIGOS DE AUTORIZACIÓN

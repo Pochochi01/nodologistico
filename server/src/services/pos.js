@@ -6,6 +6,7 @@ import { can } from '../middleware/permissions.js';
 import { resolveUnitPrice } from './pricing.js';
 import { addToPos, recordMovements } from './stock.js';
 import { assertAssigned } from './productScope.js';
+import { LATEST_BY_SESSION, LEGACY_APPROVED, SETTLED } from './controls.js';
 
 /**
  * Servicio POS (Módulos 10-14 y 16). Todas las funciones corren dentro de una transacción.
@@ -243,6 +244,31 @@ export async function consumeAuthCode(conn, req, { codigo, saleId }) {
 
 // --------------------------------------------------------------- Anulación
 
+export const VOID_BLOCKED_MESSAGE = 'La venta ya fue auditada y aprobada. No puede ser anulada.';
+
+/**
+ * Business rule: a sale can no longer be voided once Control Operativo audited and approved it.
+ * A sale is AUDITED/APPROVED (closed for changes) when its cash session is SETTLED: the latest FINAL review of the
+ * closed session is APROBADO, or a legacy approved period (pre-016) covers its closing. The same definition is used
+ * by the settlement figures of Control Operativo, so "rendida" and "no anulable" can never disagree.
+ * Partial counts of an open session (arqueo) and OBSERVADO / RECHAZADO reviews do NOT block: the sale may still be corrected.
+ * Returns null when it can be voided, or { motivo, resultado, fecha_revision, revision_id }.
+ */
+export async function saleVoidLock(db, saleId) {
+  const [[r]] = await db.query(
+    `SELECT ls.id AS revision_id, ls.resultado, ls.fecha_revision, la.hasta AS periodo_aprobado, ${SETTLED} AS bloqueada
+       FROM sales s JOIN cash_sessions cs ON cs.id = s.session_id
+       LEFT JOIN ${LATEST_BY_SESSION} ls ON ls.cash_session_id = cs.id
+       LEFT JOIN ${LEGACY_APPROVED} la ON la.point_of_sale_id = s.point_of_sale_id
+      WHERE s.id = ?`, [saleId]);
+  if (!r || !Number(r.bloqueada)) return null;
+  const legacy = !(r.resultado === 'APROBADO');
+  return {
+    motivo: legacy ? `Período rendido y aprobado hasta ${r.periodo_aprobado}` : 'Caja auditada y aprobada en Control Operativo',
+    resultado: 'APROBADO', revision_id: legacy ? null : r.revision_id, fecha_revision: legacy ? null : r.fecha_revision,
+  };
+}
+
 /**
  * Anulación total o parcial. Solo con permiso ventas.anular (administrador) o con código de autorización.
  * Devuelve el stock al PV. Dinero: CONTADO → devolución en efectivo en una caja abierta del PV;
@@ -255,6 +281,13 @@ export async function voidSale(conn, req, saleId, body) {
   if (!sale) throw new HttpError(404, 'Venta no encontrada');
   await assertPosScope(conn, req, sale.point_of_sale_id);
   if (sale.estado === 'ANULADA') throw new HttpError(409, 'La venta ya está anulada');
+  // Checked after locking the sale row and before any change (also covers the authorization-code path)
+  const lock = await saleVoidLock(conn, sale.id);
+  if (lock) {
+    const e = new HttpError(409, VOID_BLOCKED_MESSAGE);
+    e.voidBlocked = { sale, lock };
+    throw e;
+  }
 
   let code = null;
   if (!can(req.user, 'ventas.anular')) {
