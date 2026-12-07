@@ -11,7 +11,7 @@ export const ROLES = Object.freeze({
 
 export function signToken(user) {
   return jwt.sign(
-    { sub: user.id, rol: user.rol, complex_id: user.complex_id, point_of_sale_id: user.point_of_sale_id ?? null, nombre: user.nombre },
+    { sub: user.id, rol: user.rol, complex_id: user.complex_id, point_of_sale_id: user.point_of_sale_id ?? null, nombre: user.nombre, sv: user.sesion_version ?? 0 },
     process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_EXPIRES_IN || '8h' },
   );
@@ -24,7 +24,7 @@ export function authenticate(req, _res, next) {
   if (!token) return next(new HttpError(401, 'Token requerido'));
   try {
     const p = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = { id: p.sub, rol: p.rol, complex_id: p.complex_id, point_of_sale_id: p.point_of_sale_id ?? null, nombre: p.nombre };
+    req.user = { id: p.sub, rol: p.rol, complex_id: p.complex_id, point_of_sale_id: p.point_of_sale_id ?? null, nombre: p.nombre, sv: p.sv ?? 0 };
     next();
   } catch {
     next(new HttpError(401, 'Token inválido o expirado'));
@@ -32,8 +32,11 @@ export function authenticate(req, _res, next) {
 }
 
 /** RBAC: permite solo los roles indicados. */
-export const authorize = (...roles) => (req, _res, next) =>
-  roles.includes(req.user?.rol) ? next() : next(new HttpError(403, 'No tiene permisos para esta acción'));
+export const authorize = (...roles) => (req, _res, next) => {
+  if (roles.includes(req.user?.rol)) return next();
+  import('./permissions.js').then((m) => m.logDenied(req, [`ámbito: ${roles.join('|')}`])).catch(() => {});
+  next(new HttpError(403, 'No tiene permisos para esta acción'));
+};
 
 /**
  * Resuelve el tenant activo en req.complexId.

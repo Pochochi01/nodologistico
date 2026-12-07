@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useApi } from '../../hooks/useApi';
-import { useAuth } from '../../context/AuthContext';
+import { scopeBase, useAuth } from '../../context/AuthContext';
 import Icon from '../../components/Icon';
 import { ErrorBox, Field, Loading, PageHeader, Spinner, useToast } from '../../components/ui';
 import { fmtNum } from '../../utils/format';
@@ -14,7 +14,8 @@ const POLICIES = [
 
 /** Administración → Configuración → Logística: política de rotación de inventario por complejo. */
 export default function LogisticsSettings() {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
+  const base = scopeBase(user);
   const { data, loading, error, reload } = useApi('/settings/logistics');
   const [f, setF] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -51,7 +52,7 @@ export default function LogisticsSettings() {
             <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0" />
             Hay {fmtNum(data.vencidos.lotes)} lote(s) vencidos con {fmtNum(data.vencidos.unidades)} unidades en el depósito.
           </p>
-          <Link to="/app/stock?vencidos=1" className="btn-ghost min-h-[40px] shrink-0">Ver vencidos</Link>
+          <Link to={`${base}/stock?vencidos=1`} className="btn-ghost min-h-[40px] shrink-0">Ver vencidos</Link>
         </div>
       )}
 

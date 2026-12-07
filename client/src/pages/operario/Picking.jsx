@@ -23,14 +23,16 @@ export default function Picking() {
         <ul className="grid gap-3 md:grid-cols-2">
           {q.data?.map((o) => (
             <li key={o.id}>
-              <button onClick={() => setOpen(o.id)} className="card flex min-h-[96px] w-full items-center gap-4 p-5 text-left transition-[transform,background-color] duration-150 ease-out hover:bg-ink-850 active:scale-[0.98]">
-                <span className="num text-3xl font-bold text-brand-300">#{o.id}</span>
+              <button onClick={() => setOpen(o.id)} className="card flex min-h-[96px] w-full items-center gap-3 p-4 text-left sm:gap-4 sm:p-5 transition-[transform,background-color] duration-150 ease-out hover:bg-ink-850 active:scale-[0.98]">
+                <span className="num shrink-0 text-2xl font-bold text-brand-300 sm:text-3xl">#{o.id}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-base font-semibold text-white">{o.razon_social || o.cliente}</span>
                   <span className="block text-sm text-slate-400">{o.canal} · {o.items} ítems · {fmtDateTime(o.created_at)}</span>
+                  {/* Phones: the state goes under the name so the row never exceeds the screen width */}
+                  <span className="mt-1 block sm:hidden"><StatusBadge estado={o.estado} /></span>
                 </span>
-                <StatusBadge estado={o.estado} />
-                <Icon name="arrow" className="h-6 w-6 shrink-0 text-slate-500" />
+                <span className="hidden sm:block"><StatusBadge estado={o.estado} /></span>
+                <Icon name="arrow" className="hidden h-6 w-6 shrink-0 text-slate-500 sm:block" />
               </button>
             </li>
           ))}

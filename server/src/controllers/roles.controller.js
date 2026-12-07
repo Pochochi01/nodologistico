@@ -2,12 +2,16 @@ import { query, withTransaction } from '../config/db.js';
 import { HttpError, requireFields } from '../utils/http.js';
 import { audit, auditChange } from '../services/audit.js';
 import { invalidateRole } from '../services/rbac.js';
+import { basePermsOf, permissionProblems, scopesOfPerm } from '../services/modules.js';
+import { can } from '../middleware/permissions.js';
 
 const AMBITOS = ['DEPOSITO', 'PUNTO_VENTA', 'TODOS'];
 
 /** Catálogo global de permisos, agrupado por módulo en el frontend. */
 export async function listPermissions(_req, res) {
-  res.json(await query('SELECT codigo, modulo, descripcion FROM permissions ORDER BY modulo, codigo'));
+  const rows = await query('SELECT codigo, modulo, descripcion FROM permissions ORDER BY modulo, codigo');
+  // ambitos: user scopes where it has an effect · requiere: any-of permissions that open the screen of an action
+  res.json(rows.map((p) => ({ ...p, ambitos: scopesOfPerm(p.codigo), requiere: basePermsOf(p.codigo) })));
 }
 
 /** Roles del complejo con sus permisos y cantidad de usuarios (2 consultas, sin N+1). */
@@ -21,15 +25,27 @@ export async function list(req, res) {
       WHERE r.complex_id = ? AND r.deleted_at IS NULL`, [req.complexId]);
   const byRole = {};
   for (const p of perms) (byRole[p.role_id] ||= []).push(p.permission_code);
-  res.json(roles.map((r) => ({ ...r, permisos: (byRole[r.id] || []).sort() })));
+  // problemas: inconsistencies of roles saved before this validation existed (shown as a warning in the editor)
+  res.json(roles.map((r) => ({ ...r, permisos: (byRole[r.id] || []).sort(), problemas: permissionProblems(r.ambito, byRole[r.id] || []) })));
 }
 
-async function validPermissions(conn, codes) {
+/**
+ * Permissions of a role: they must exist, have an effect for the ámbito (menu + screen), carry the base permission of
+ * every action, and (anti privilege escalation) be held by the editor: nobody grants what they do not have.
+ * `before` = permissions the role already had (kept ones are not re-checked against the editor).
+ */
+async function validPermissions(conn, req, codes, ambito, before = []) {
   if (!Array.isArray(codes)) throw new HttpError(400, 'permisos debe ser una lista');
   const uniq = [...new Set(codes)];
-  if (!uniq.length) return uniq;
-  const [rows] = await conn.query('SELECT codigo FROM permissions WHERE codigo IN (?)', [uniq]);
-  if (rows.length !== uniq.length) throw new HttpError(400, 'Hay permisos inexistentes');
+  if (uniq.length) {
+    const [rows] = await conn.query('SELECT codigo FROM permissions WHERE codigo IN (?)', [uniq]);
+    if (rows.length !== uniq.length) throw new HttpError(400, 'Hay permisos inexistentes');
+  }
+  const problems = permissionProblems(ambito, uniq);
+  if (problems.length) throw new HttpError(400, `Permisos inconsistentes: ${problems.join('; ')}`, problems);
+  const prev = new Set(before);
+  const foreign = uniq.filter((c) => !prev.has(c) && !can(req.user, c));
+  if (foreign.length) throw new HttpError(403, `No puede otorgar permisos que usted no tiene: ${foreign.join(', ')}`);
   return uniq;
 }
 
@@ -38,7 +54,7 @@ export async function create(req, res) {
   const { nombre, descripcion, ambito, permisos = [] } = req.body;
   if (!AMBITOS.includes(ambito)) throw new HttpError(400, 'Ámbito inválido');
   const id = await withTransaction(async (conn) => {
-    const codes = await validPermissions(conn, permisos);
+    const codes = await validPermissions(conn, req, permisos, ambito);
     const [r] = await conn.query('INSERT INTO roles (complex_id, nombre, descripcion, ambito) VALUES (?,?,?,?)',
       [req.complexId, String(nombre).trim(), descripcion || null, ambito]);
     if (codes.length) await conn.query('INSERT INTO role_permissions (role_id, permission_code) VALUES ?', [codes.map((c) => [r.insertId, c])]);
@@ -71,9 +87,12 @@ export async function update(req, res) {
     await conn.query('UPDATE roles SET nombre = ?, descripcion = ?, ambito = ?, activo = ? WHERE id = ?',
       [after.nombre, after.descripcion, after.ambito, after.activo, role.id]);
     const before = { ...role };
-    if (Array.isArray(b.permisos)) {
-      const codes = await validPermissions(conn, b.permisos);
-      const [prev] = await conn.query('SELECT permission_code FROM role_permissions WHERE role_id = ?', [role.id]);
+    const [prev] = await conn.query('SELECT permission_code FROM role_permissions WHERE role_id = ?', [role.id]);
+    // Anti escalation: a role with permissions the editor lacks is managed only by someone who holds them all
+    if (prev.some((p) => !can(req.user, p.permission_code))) throw new HttpError(403, 'El rol tiene permisos que usted no posee: no puede modificarlo');
+    // Changing only the ámbito also re-validates the current permissions against it
+    if (Array.isArray(b.permisos) || after.ambito !== role.ambito) {
+      const codes = await validPermissions(conn, req, Array.isArray(b.permisos) ? b.permisos : prev.map((p) => p.permission_code), after.ambito, prev.map((p) => p.permission_code));
       before.permisos = prev.map((p) => p.permission_code).sort().join(',');
       after.permisos = [...codes].sort().join(',');
       await conn.query('DELETE FROM role_permissions WHERE role_id = ?', [role.id]);

@@ -9,7 +9,7 @@ import { audit } from '../services/audit.js';
 export async function login(req, res) {
   requireFields(req.body, ['email', 'password']);
   const [user] = await query(
-    `SELECT u.id, u.nombre, u.email, u.password_hash, u.rol, u.complex_id, u.point_of_sale_id, u.activo,
+    `SELECT u.id, u.nombre, u.email, u.password_hash, u.rol, u.complex_id, u.point_of_sale_id, u.activo, u.sesion_version,
             c.nombre AS complex_nombre, c.activo AS complex_activo, pos.activo AS pos_activo
        FROM users u LEFT JOIN complexes c ON c.id = u.complex_id
        LEFT JOIN points_of_sale pos ON pos.id = u.point_of_sale_id
@@ -21,7 +21,7 @@ export async function login(req, res) {
   if (!user.activo) throw new HttpError(403, 'Usuario deshabilitado');
   if (user.complex_id && !user.complex_activo) throw new HttpError(403, 'El complejo está dado de baja');
   if (user.point_of_sale_id && !user.pos_activo) throw new HttpError(403, 'El punto de venta está dado de baja');
-  const { password_hash, activo, complex_activo, pos_activo, ...safe } = user;
+  const { password_hash, activo, complex_activo, pos_activo, sesion_version, ...safe } = user;
   res.json({ token: signToken(user), user: safe });
 }
 
@@ -58,8 +58,10 @@ export async function changePassword(req, res) {
   assertPasswordPolicy(nueva, u.email);
   if (await verifyPassword(nueva, u.password_hash)) throw new HttpError(400, 'La nueva contraseña debe ser distinta de la actual');
   await withTransaction(async (conn) => {
-    await conn.query('UPDATE users SET password_hash = ? WHERE id = ?', [await hashPassword(nueva), u.id]);
+    // New session version: every OTHER open session of this user is closed; this one receives a fresh token
+    await conn.query('UPDATE users SET password_hash = ?, sesion_version = sesion_version + 1 WHERE id = ?', [await hashPassword(nueva), u.id]);
     await audit(conn, req, { entidad: 'user', entidadId: u.id, accion: 'CAMBIO_CONTRASENA' }); // nunca se audita el valor
   });
-  res.json({ ok: true });
+  const [fresh] = await query('SELECT id, nombre, rol, complex_id, point_of_sale_id, sesion_version FROM users WHERE id = ?', [u.id]);
+  res.json({ ok: true, token: signToken(fresh) });
 }

@@ -278,6 +278,9 @@ test('F0 usuario desactivado pierde acceso al instante', async () => {
   assert.equal((await call('PATCH', `/users/${u.id}/active`, 'admSur', { activo: false })).s, 200);
   assert.equal((await call('GET', '/auth/me', 'opSur')).s, 401);
   assert.equal((await call('PATCH', `/users/${u.id}/active`, 'admSur', { activo: true })).s, 200);
+  // Deactivation revoked the session: the old token stays invalid, a new login works
+  assert.equal((await call('GET', '/auth/me', 'opSur')).s, 401);
+  tk.opSur = (await call('POST', '/auth/login', null, { email: 'operario.sur@demo.com', password: 'Demo1234!' })).j.token;
   assert.equal((await call('GET', '/auth/me', 'opSur')).s, 200);
 });
 
@@ -1425,7 +1428,7 @@ test('Proveedores: teléfono +549 normalizado, inactivo fuera de selectores, eli
   assert.equal((await get()).telefono, '+5491123456789');
 
   // inactive: not in selectors (?activos=1), yes in management; it does not accept receptions; it can be reactivated
-  assert.equal((await call('PATCH', `/providers/${p.id}/status`, 'op', { estado: 'INACTIVO' })).s, 403, 'administrators only');
+  assert.equal((await call('PATCH', `/providers/${p.id}/status`, 'pv1', { estado: 'INACTIVO' })).s, 403, 'only with proveedores.gestionar');
   assert.equal((await call('PATCH', `/providers/${p.id}/status`, 'adm', { estado: 'X' })).s, 400);
   assert.equal((await call('PATCH', `/providers/${p.id}/status`, 'adm', { estado: 'INACTIVO' })).j.estado, 'INACTIVO');
   assert.equal(await get('?activos=1'), undefined);
@@ -1439,7 +1442,7 @@ test('Proveedores: teléfono +549 normalizado, inactivo fuera de selectores, eli
   assert.equal(r.s, 201, JSON.stringify(r.j));
 
   // permanent: confirmation by name; blocked by history; audited
-  assert.equal((await call('DELETE', `/providers/${p.id}/permanent`, 'op', { confirmar: `Prov ${cuit}` })).s, 403);
+  assert.equal((await call('DELETE', `/providers/${p.id}/permanent`, 'pv1', { confirmar: `Prov ${cuit}` })).s, 403);
   assert.equal((await call('DELETE', `/providers/${p.id}/permanent`, 'adm', { confirmar: 'otro' })).s, 400, 'requires the exact name');
   const blocked = await call('DELETE', `/providers/${p.id}/permanent`, 'adm', { confirmar: `Prov ${cuit}` });
   assert.equal(blocked.s, 409); assert.match(blocked.j.error, /recepci/);
@@ -1589,7 +1592,7 @@ test('Producto: imagen principal + 3 adicionales, reemplazo, orden, borrado fís
   assert.equal((await upImg(p.id, 'adm', Buffer.from('<?php echo 1; ?>'))).s, 400, 'content is not an image');
   assert.equal((await upImg(p.id, 'adm', Buffer.from('hola'), { name: 'x.txt', type: 'text/plain' })).s, 400, 'MIME');
   assert.equal((await upImg(p.id, 'adm', Buffer.alloc(6 * 1024 * 1024, 1))).s, 413, 'larger than MAX_UPLOAD_SIZE');
-  assert.equal((await upImg(p.id, 'op', vertical)).s, 403, 'administrators only');
+  assert.equal((await upImg(p.id, 'pv1', vertical)).s, 403, 'only with productos.gestionar');
   assert.equal((await upImg(p.id, 'adm', vertical, { fields: { slot: 'otro' } })).s, 400);
 
   // main (vertical, rotated EXIF) → fit inside ≤1400 keeping proportion, webp without EXIF
@@ -2128,7 +2131,7 @@ test('Productos: filtros por texto, proveedor y categoría combinables, paginaci
   assert.equal((await call('GET', `/products/search?category_id=${cBeb}`, 'admSur')).j.total, 0);
   assert.ok(!(await call('GET', '/products/filters', 'admSur')).j.proveedores.some((x) => x.id === pA));
   assert.equal((await call('GET', '/products/search', 'pv1')).s, 403);
-  assert.equal((await call('GET', '/products/filters', 'op')).s, 403);
+  assert.equal((await call('GET', '/products/filters', 'op')).s, 200, 'depot role with productos.gestionar (permission, not scope)');
 
   // volume: 5000 products in a complex → one page in well under a second (indexes of migration 020)
   const cx = (await call('GET', '/auth/me', 'adm')).j.complex_id;
@@ -2323,4 +2326,194 @@ test('Anulación bloqueada: una venta de caja auditada y aprobada no se anula po
   assert.equal((await call('POST', `/sales/${b.id}/void`, 'admSur', { motivo: 'x' })).s, 404);
   const s2 = await session();
   assert.equal((await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: s2.efectivo_esperado })).s, 200);
+});
+
+// ------------------------------------------------------------ Usuarios: edición, borrado definitivo y RBAC coherente
+
+test('RBAC: todo permiso asignable tiene menú, ruta del cliente y API en cada ámbito donde aplica (invariante)', async () => {
+  const { MODULES, ACTIONS, scopesOfPerm, permissionProblems, basePermsOf } = await import('../src/services/modules.js');
+  const fs = await import('node:fs/promises');
+  const app = await fs.readFile(new URL('../../client/src/App.jsx', import.meta.url), 'utf8');
+  const pages = [...app.matchAll(/\['([a-z0-9\-/:]+)', </g)].map((m) => m[1]);
+  // 1) every menu path of every staff scope is a real client route
+  for (const m of MODULES) {
+    for (const [scope, path] of Object.entries(m.to)) {
+      if (scope === 'SUPER_ADMIN' || scope === 'CLIENTE') continue;
+      const ok = m.end || pages.some((p) => path === `/app/${p}` || path === `/picking/${p}`) || app.includes(`'${path}'`);
+      assert.ok(ok, `${m.key}: ${scope} → ${path} has no client route`);
+    }
+  }
+  // 2) every permission of the database is a screen or an action of the registry, and is usable by admins and depot staff
+  const codes = (await db.query('SELECT codigo FROM permissions'))[0].map((r) => r.codigo);
+  for (const c of codes) {
+    assert.ok(MODULES.some((m) => m.perms?.includes(c)) || ACTIONS[c], `${c}: not in the module registry`);
+    assert.ok(scopesOfPerm(c).includes('ADMIN_COMPLEJO') && scopesOfPerm(c).includes('OPERARIO'), `${c}: missing for admin/depot`);
+  }
+  // 3) for real: a depot user with a role holding ONLY that permission (+ the screen it needs) sees its menu entry
+  const op = (await call('GET', '/users', 'adm')).j.find((u) => u.email === 'operario.norte@demo.com');
+  const role = (await call('POST', '/roles', 'adm', { nombre: `Inv ${Date.now() % 1e6}`, ambito: 'DEPOSITO', permisos: [] })).j.id;
+  assert.equal((await call('PATCH', `/users/${op.id}/role`, 'adm', { role_id: role })).s, 200);
+  try {
+    for (const c of codes) {
+      const perms = [c, ...basePermsOf(c).slice(0, 1)];
+      assert.deepEqual(permissionProblems('DEPOSITO', perms), [], c);
+      assert.equal((await call('PUT', `/roles/${role}`, 'adm', { permisos: perms })).s, 200, c);
+      const me = (await call('GET', '/auth/me', 'op')).j;
+      const hosts = MODULES.filter((m) => m.perms?.some((p) => perms.includes(p)) && m.to.OPERARIO).map((m) => m.key);
+      assert.ok(hosts.length && hosts.every((k) => me.modulos.some((x) => x.key === k)), `${c}: menu ${hosts} missing in ${me.modulos.map((x) => x.key)}`);
+    }
+    // Productos for the depot: menu → /picking/productos and the API answers (permission YES ⇒ menu YES ⇒ route/API YES)
+    assert.equal((await call('PUT', `/roles/${role}`, 'adm', { permisos: ['productos.gestionar'] })).s, 200);
+    const me = (await call('GET', '/auth/me', 'op')).j;
+    assert.equal(me.modulos.find((m) => m.key === 'productos').to, '/picking/productos');
+    assert.equal((await call('GET', '/products/search', 'op')).s, 200);
+    // revoked → menu and API disappear at once (no new login)
+    assert.equal((await call('PUT', `/roles/${role}`, 'adm', { permisos: ['stock.ver'] })).s, 200);
+    assert.ok(!(await call('GET', '/auth/me', 'op')).j.modulos.some((m) => m.key === 'productos'));
+    assert.equal((await call('GET', '/products/search', 'op')).s, 403);
+  } finally {
+    const def = (await call('GET', '/roles', 'adm')).j.find((r) => r.nombre === 'Encargado Depósito');
+    await call('PATCH', `/users/${op.id}/role`, 'adm', { role_id: def.id });
+    await call('DELETE', `/roles/${role}`, 'adm');
+  }
+  // the denied attempt is audited (who, IP, route, missing permission)
+  const [[den]] = await db.query("SELECT * FROM audit_log WHERE accion = 'ACCESO_DENEGADO' AND user_id = ? ORDER BY id DESC LIMIT 1", [op.id]);
+  const d = typeof den.detalle === 'string' ? JSON.parse(den.detalle) : den.detalle;
+  assert.equal(d.ruta, '/api/products/search'); assert.deepEqual(d.permisos_requeridos, ['productos.gestionar']); assert.ok(den.ip);
+});
+
+test('Roles: no se guardan permisos sin efecto ni acciones sin su pantalla, y nadie otorga lo que no tiene', async () => {
+  const n = `R${Date.now() % 1e6}`;
+  let r = await call('POST', '/roles', 'adm', { nombre: `${n} pv`, ambito: 'PUNTO_VENTA', permisos: ['productos.gestionar'] });
+  assert.equal(r.s, 400); assert.match(r.j.message, /no tiene efecto/);
+  r = await call('POST', '/roles', 'adm', { nombre: `${n} a`, ambito: 'TODOS', permisos: ['ventas.anular'] });
+  assert.equal(r.s, 400); assert.match(r.j.message, /requiere/);
+  assert.equal((await call('POST', '/roles', 'adm', { nombre: `${n} ok`, ambito: 'TODOS', permisos: ['ventas.anular', 'ventas.ver'] })).s, 201);
+  // escalation: a Supervisor-like user with roles.gestionar but without usuarios.gestionar cannot grant it
+  const sup = (await call('POST', '/roles', 'adm', { nombre: `${n} sup`, ambito: 'DEPOSITO', permisos: ['roles.gestionar', 'stock.ver'] })).j.id;
+  const email = `${n.toLowerCase()}@demo.com`;
+  const uid = (await call('POST', '/users', 'adm', { nombre: 'Sup', email, password: 'Demo1234!', rol: 'OPERARIO', role_id: sup })).j.id;
+  tk.sup = (await call('POST', '/auth/login', null, { email, password: 'Demo1234!' })).j.token;
+  assert.equal((await call('GET', '/auth/me', 'sup')).j.modulos.find((m) => m.key === 'roles').to, '/picking/roles');
+  r = await call('POST', '/roles', 'sup', { nombre: `${n} esc`, ambito: 'DEPOSITO', permisos: ['usuarios.gestionar'] });
+  assert.equal(r.s, 403); assert.match(r.j.message, /no tiene/);
+  assert.equal((await call('PUT', `/roles/${sup}`, 'sup', { permisos: ['roles.gestionar', 'stock.ver', 'usuarios.gestionar'] })).s, 403, 'not even on its own role');
+  const ag = (await call('GET', '/roles', 'adm')).j.find((x) => x.es_sistema);
+  assert.equal((await call('PUT', `/roles/${ag.id}`, 'sup', { permisos: [] })).s, 409, 'system role');
+  assert.equal((await call('DELETE', `/users/${uid}`, 'adm')).s, 200);
+});
+
+test('Usuarios: edición completa, duplicados, propias restricciones, sesiones revocadas y ámbito aplicado al instante', async () => {
+  const n = `u${Date.now() % 1e6}`;
+  const pos = (await call('GET', '/points-of-sale', 'adm')).j[0];
+  const id = (await call('POST', '/users', 'adm', { nombre: 'Ana', apellido: 'Pérez', telefono: '3511234567', email: `${n}@demo.com`, password: 'Demo1234!', rol: 'OPERARIO' })).j.id;
+  tk[n] = (await call('POST', '/auth/login', null, { email: `${n}@demo.com`, password: 'Demo1234!' })).j.token;
+  let u = (await call('GET', '/users', 'adm')).j.find((x) => x.id === id);
+  assert.equal(u.apellido, 'Pérez'); assert.equal(u.telefono, '3511234567'); assert.equal(u.role_nombre, 'Encargado Depósito');
+
+  // personal data: no session revocation
+  let r = await call('PUT', `/users/${id}`, 'adm', { nombre: 'Ana María', apellido: 'Gómez', telefono: '', email: `${n}b@demo.com` });
+  assert.equal(r.s, 200); assert.equal(r.j.sesiones_cerradas, false);
+  assert.equal((await call('GET', '/auth/me', n)).j.nombre, 'Ana María');
+  u = (await call('GET', '/users', 'adm')).j.find((x) => x.id === id);
+  assert.equal(u.email, `${n}b@demo.com`); assert.equal(u.telefono, null);
+  // duplicates and validation
+  assert.equal((await call('PUT', `/users/${id}`, 'adm', { email: 'admin.norte@demo.com' })).s, 409);
+  assert.equal((await call('POST', '/users', 'adm', { nombre: 'X', email: 'ADMIN.NORTE@demo.com', password: 'Demo1234!', rol: 'OPERARIO' })).s, 409);
+  assert.equal((await call('PUT', `/users/${id}`, 'adm', { email: 'no-es-correo' })).s, 400);
+  assert.equal((await call('PUT', `/users/${id}`, 'adm', { nombre: '  ' })).s, 400);
+  assert.equal((await call('PUT', `/users/${id}`, 'adm', { rol: 'CLIENTE' })).s, 422);
+  assert.equal((await call('PUT', `/users/${id}`, 'adm', { rol: 'PUNTO_VENTA' })).s, 400, 'POS required');
+  assert.equal((await call('PUT', `/users/${id}`, 'admSur', { nombre: 'x' })).s, 404, 'other complex');
+  assert.equal((await call('PUT', `/users/${id}`, 'pv1', { nombre: 'x' })).s, 403, 'no permission');
+
+  // scope change (depot → POS): applied on the next request, old session revoked, default role of the new scope
+  r = await call('PUT', `/users/${id}`, 'adm', { rol: 'PUNTO_VENTA', point_of_sale_id: pos.id });
+  assert.equal(r.s, 200); assert.equal(r.j.sesiones_cerradas, true);
+  assert.equal((await call('GET', '/auth/me', n)).s, 401, 'old token revoked');
+  tk[n] = (await call('POST', '/auth/login', null, { email: `${n}b@demo.com`, password: 'Demo1234!' })).j.token;
+  const me = (await call('GET', '/auth/me', n)).j;
+  assert.equal(me.rol, 'PUNTO_VENTA'); assert.equal(me.point_of_sale_id, pos.id); assert.equal(me.role_nombre, 'Encargado Punto de Venta');
+  assert.ok(me.modulos.every((m) => !m.to.startsWith('/picking')));
+  // optional password: revokes, old password stops working
+  assert.equal((await call('PUT', `/users/${id}`, 'adm', { password: 'corta' })).s, 400);
+  assert.equal((await call('PUT', `/users/${id}`, 'adm', { password: 'Nueva1234!' })).s, 200);
+  assert.equal((await call('GET', '/auth/me', n)).s, 401);
+  assert.equal((await call('POST', '/auth/login', null, { email: `${n}b@demo.com`, password: 'Demo1234!' })).s, 401);
+  assert.equal((await call('POST', '/auth/login', null, { email: `${n}b@demo.com`, password: 'Nueva1234!' })).s, 200);
+  // own user: personal data yes, access no
+  const admId = (await call('GET', '/auth/me', 'adm')).j.id;
+  assert.equal((await call('PUT', `/users/${admId}`, 'adm', { telefono: '111' })).s, 200);
+  assert.equal((await call('PUT', `/users/${admId}`, 'adm', { activo: false })).s, 400);
+  assert.equal((await call('PUT', `/users/${admId}`, 'adm', { rol: 'OPERARIO' })).s, 400);
+  // own password change: other sessions closed, this one gets a fresh token
+  tk[n] = (await call('POST', '/auth/login', null, { email: `${n}b@demo.com`, password: 'Nueva1234!' })).j.token;
+  const t2 = (await call('POST', '/auth/login', null, { email: `${n}b@demo.com`, password: 'Nueva1234!' })).j.token;
+  const pw = await call('POST', '/auth/password', n, { actual: 'Nueva1234!', nueva: 'Otra1234!' });
+  assert.equal(pw.s, 200); assert.ok(pw.j.token);
+  tk[`${n}2`] = t2; assert.equal((await call('GET', '/auth/me', `${n}2`)).s, 401, 'other session closed');
+  tk[n] = pw.j.token; assert.equal((await call('GET', '/auth/me', n)).s, 200, 'this one continues');
+  // audit: edition recorded with before/after (never the password)
+  const [aud] = await db.query("SELECT accion, valor_anterior, valor_nuevo FROM audit_log WHERE entidad = 'user' AND entidad_id = ? ORDER BY id", [id]);
+  assert.deepEqual(aud.map((a) => a.accion), ['CREACION', 'MODIFICACION', 'CAMBIO_ROL', 'BLANQUEO_CONTRASENA', 'CAMBIO_CONTRASENA']);
+  assert.ok(!JSON.stringify(aud).includes('Nueva1234'));
+  // it never operated (its own password change is an audit entry BY it → history kept: deactivate instead)
+  assert.equal((await call('DELETE', `/users/${id}`, 'adm')).s, 409);
+});
+
+test('Usuarios: borrado definitivo seguro (dependencias, último admin, sí mismo, escalada) y auditado', async () => {
+  const n = `d${Date.now() % 1e6}`;
+  const mk = async (extra) => (await call('POST', '/users', 'adm', { nombre: 'Del', email: `${n}${Math.random().toString(36).slice(2, 7)}@demo.com`, password: 'Demo1234!', rol: 'OPERARIO', ...extra })).j.id;
+  // clean user → deleted, with an audit snapshot
+  const clean = await mk();
+  assert.deepEqual((await call('GET', `/users/${clean}/dependencies`, 'adm')).j, { eliminable: true, dependencias: [] });
+  assert.equal((await call('DELETE', `/users/${clean}`, 'adm')).s, 200);
+  assert.ok(!(await call('GET', '/users', 'adm')).j.some((u) => u.id === clean));
+  const [[del]] = await db.query("SELECT user_id, valor_anterior FROM audit_log WHERE entidad = 'user' AND entidad_id = ? AND accion = 'ELIMINACION'", [clean]);
+  assert.ok(del.user_id); assert.ok(JSON.stringify(del.valor_anterior).includes('Del'));
+  // user with operations → 409 with the list, nothing deleted
+  const op = (await call('GET', '/users', 'adm')).j.find((u) => u.email === 'pv1.norte@demo.com');
+  const r = await call('DELETE', `/users/${op.id}`, 'adm');
+  assert.equal(r.s, 409); assert.equal(r.j.success, false); assert.match(r.j.message, /Ventas/);
+  assert.ok(r.j.details.dependencias.some((d) => d.tabla === 'sales'));
+  assert.ok((await one('SELECT id FROM users WHERE id = ?', [op.id])));
+  // itself / other complex / no permission
+  const me = (await call('GET', '/auth/me', 'adm')).j.id;
+  assert.equal((await call('DELETE', `/users/${me}`, 'adm')).s, 400);
+  assert.equal((await call('DELETE', `/users/${clean}`, 'admSur')).s, 404);
+  const other = await mk();
+  assert.equal((await call('DELETE', `/users/${other}`, 'op')).s, 403, 'depot role without usuarios.gestionar');
+  // last active Administrador General: cannot be deactivated, demoted nor deleted
+  const ag = (await call('GET', '/roles', 'admSur')).j.find((x) => x.es_sistema);
+  const admins = (await call('GET', '/users', 'admSur')).j.filter((u) => u.rol === 'ADMIN_COMPLEJO' && u.role_id === ag.id && u.activo);
+  const second = (await call('POST', '/users', 'admSur', { nombre: 'Seg', email: `${n}sur@demo.com`, password: 'Demo1234!', rol: 'ADMIN_COMPLEJO', role_id: ag.id })).j.id;
+  tk.second = (await call('POST', '/auth/login', null, { email: `${n}sur@demo.com`, password: 'Demo1234!' })).j.token;
+  for (const a of admins) assert.equal((await call('PATCH', `/users/${a.id}/active`, 'second', { activo: false })).s, 200);
+  const sup = (await call('GET', '/roles', 'second')).j.find((x) => x.nombre === 'Supervisor');
+  // now `second` is the only one left; another admin (SUPER_ADMIN) tries to remove it
+  const H = { 'X-Complex-Id': String((await call('GET', '/auth/me', 'second')).j.complex_id) };
+  for (const [m, body] of [['PATCH', { activo: false }], ['PUT', { role_id: sup.id }], ['DELETE', null]]) {
+    const path = m === 'PATCH' ? `/users/${second}/active` : `/users/${second}`;
+    const res = await call(m, path, 'sa', body, H);
+    assert.equal(res.s, 409, `${m}: ${JSON.stringify(res.j)}`); assert.match(res.j.message, /último Administrador General/);
+  }
+  for (const a of admins) assert.equal((await call('PATCH', `/users/${a.id}/active`, 'sa', { activo: true }, H)).s, 200);
+  tk.admSur = (await call('POST', '/auth/login', null, { email: 'admin.sur@demo.com', password: 'Demo1234!' })).j.token;
+  // not the last one anymore, but it authored audited actions → its history is kept: deactivate, not delete
+  const del2 = await call('DELETE', `/users/${second}`, 'admSur');
+  assert.equal(del2.s, 409); assert.match(del2.j.message, /Historial de auditoría/);
+  assert.equal((await call('PATCH', `/users/${second}/active`, 'admSur', { activo: false })).s, 200);
+  // escalation: a Supervisor (usuarios.gestionar) cannot touch the Administrador General nor create admins
+  const supEmail = `${n}sup@demo.com`;
+  await call('POST', '/users', 'adm', { nombre: 'Sup', email: supEmail, password: 'Demo1234!', rol: 'ADMIN_COMPLEJO', role_id: (await call('GET', '/roles', 'adm')).j.find((x) => x.nombre === 'Supervisor').id });
+  tk.supN = (await call('POST', '/auth/login', null, { email: supEmail, password: 'Demo1234!' })).j.token;
+  const admRow = (await call('GET', '/users', 'supN')).j.find((u) => u.email === 'admin.norte@demo.com');
+  assert.equal(admRow.gestionable, false);
+  assert.equal((await call('POST', `/users/${admRow.id}/password`, 'supN', { password: 'Hack1234!' })).s, 403);
+  assert.equal((await call('PATCH', `/users/${admRow.id}/active`, 'supN', { activo: false })).s, 403);
+  assert.equal((await call('DELETE', `/users/${admRow.id}`, 'supN')).s, 403);
+  const agN = (await call('GET', '/roles', 'adm')).j.find((x) => x.es_sistema);
+  assert.equal((await call('POST', '/users', 'supN', { nombre: 'E', email: `${n}esc@demo.com`, password: 'Demo1234!', rol: 'ADMIN_COMPLEJO', role_id: agN.id })).s, 403);
+  assert.equal((await call('PUT', `/users/${other}`, 'supN', { role_id: agN.id })).s, 403);
+  assert.equal((await call('DELETE', `/users/${other}`, 'supN')).s, 200, 'a lower user can be managed');
 });

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api } from '../services/api';
+import { api, session } from '../services/api';
 import { ErrorBox, Field, Modal, Spinner, useToast } from './ui';
 
 /**
@@ -21,7 +21,7 @@ export default function PasswordModal({ user, onClose }) {
     if (nueva !== repetir) { setErr(new Error('Las contraseñas no coinciden')); return; }
     setBusy(true); setErr(null);
     try {
-      if (own) await api.post('/auth/password', { actual, nueva });
+      if (own) { const { data } = await api.post('/auth/password', { actual, nueva }); if (data?.token) session.setToken(data.token); }
       else await api.post(`/users/${user.id}/password`, { password: nueva });
       toast(own ? 'Contraseña actualizada' : `Contraseña de ${user.nombre} blanqueada`); onClose();
     } catch (e2) { setErr(e2); } finally { setBusy(false); }

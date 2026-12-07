@@ -58,6 +58,74 @@ export const MODULES = [
   { key: 'autorizaciones', label: 'Códigos de autorización', icon: 'check', perms: ['autorizacion.generar'], to: { ADMIN_COMPLEJO: '/app/autorizaciones' } },
 ];
 
+/**
+ * Depot staff (OPERARIO scope) reach EVERY complex module their role grants (root cause of "permission YES, menu NO":
+ * Productos, Precios, Proveedores… only had an /app path, so a DEPOSITO role holding the permission got nothing).
+ * The path is derived (/app/x → /picking/x) so a new module never forgets it. The home page is not derived.
+ */
+for (const m of MODULES) {
+  const a = m.to.ADMIN_COMPLEJO;
+  if (a && !m.to.OPERARIO && m.key !== 'panel' && a.startsWith('/app/')) m.to.OPERARIO = a.replace('/app/', '/picking/');
+}
+
+/**
+ * ACTION permissions: they do not open a screen of their own, they enable buttons inside the screen of a host module
+ * (one host per scope). A role holding an action must also hold the permission that opens its host screen
+ * (validated when saving the role: see permissionProblems) → an action can never be granted "invisible".
+ */
+const T = ['transferencias', 'pv-pedidos', 'reposicion'];
+export const ACTIONS = {
+  'ventas.anular': ['ventas'], 'ventas.rapida': ['pos'], 'pedidos.cancelar': ['pedidos'],
+  'transfers.request': T, 'transfers.approve': T, 'transfers.prepare': T, 'transfers.dispatch': T,
+  'transfers.close': T, 'transfers.cancel': T, 'transfers.receive': T, 'deposito.stock.consultar': T,
+  'reingresos.ver': ['transferencias', 'pv-pedidos'], 'reingresos.crear': ['transferencias', 'pv-pedidos'], 'reingresos.motivos': ['transferencias'],
+  'pos.manage': ['puntos-venta'], 'pos.stock.levels': ['puntos-venta', 'pv-stock'],
+};
+const STAFF_SCOPES = ['ADMIN_COMPLEJO', 'OPERARIO', 'PUNTO_VENTA'];
+const byKey = new Map(MODULES.map((m) => [m.key, m]));
+
+/** Modules a permission acts on: the ones it opens + the hosts of an action. */
+function modulesOfPerm(code) {
+  const own = MODULES.filter((m) => m.perms?.includes(code));
+  return [...own, ...(ACTIONS[code] || []).map((k) => byKey.get(k))];
+}
+
+/** Permissions (any-of) that open the screen where an action permission works; [] for screen permissions. */
+export function basePermsOf(code) {
+  return ACTIONS[code] ? [...new Set(ACTIONS[code].flatMap((k) => byKey.get(k).perms || []))] : [];
+}
+
+/** User scopes in which a permission has a visible effect (a menu entry that exposes it). */
+export function scopesOfPerm(code) {
+  const mods = modulesOfPerm(code);
+  return STAFF_SCOPES.filter((s) => mods.some((m) => m.to[s]));
+}
+
+/** Role ámbito → user scopes it can be assigned to (mirror of rbac.SCOPE_AMBITOS). */
+const AMBITO_SCOPES = { DEPOSITO: ['ADMIN_COMPLEJO', 'OPERARIO'], PUNTO_VENTA: ['PUNTO_VENTA'], TODOS: STAFF_SCOPES };
+
+/**
+ * Problems of a permission set for a role of the given ámbito (empty = valid):
+ *   - unknown permission (not in the module registry → it would never show anything)
+ *   - permission without effect in ANY scope of the ámbito (e.g. "Gestionar productos" on a Punto de venta role)
+ *   - action without the permission that opens its screen (e.g. "Anular ventas" without "Ver ventas")
+ */
+export function permissionProblems(ambito, codes) {
+  const set = new Set(codes);
+  const scopes = AMBITO_SCOPES[ambito] || [];
+  const out = [];
+  for (const c of set) {
+    const mods = modulesOfPerm(c);
+    if (!mods.length) { out.push(`"${c}" no está asociado a ningún menú`); continue; }
+    if (!scopes.some((s) => mods.some((m) => m.to[s]))) { out.push(`"${c}" no tiene efecto en un rol de ámbito ${ambito}`); continue; }
+    if (ACTIONS[c]) {
+      const base = ACTIONS[c].flatMap((k) => byKey.get(k).perms || []);
+      if (!base.some((b) => set.has(b))) out.push(`"${c}" requiere además alguno de: ${[...new Set(base)].join(', ')}`);
+    }
+  }
+  return out;
+}
+
 const has = (perms, list) => perms === null || list.some((p) => perms.has(p));
 
 /**

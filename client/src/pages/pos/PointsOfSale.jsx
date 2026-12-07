@@ -2,16 +2,19 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useApi } from '../../hooks/useApi';
+import { scopeBase, useAuth } from '../../context/AuthContext';
 import Icon from '../../components/Icon';
 import { Badge, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Spinner, useToast } from '../../components/ui';
 
 export default function PointsOfSale() {
   const { data, loading, error, reload } = useApi('/points-of-sale');
   const [editing, setEditing] = useState(null);
+  const { user, can } = useAuth();
+  const manage = can('pos.manage');
   return (
     <>
       <PageHeader title="Puntos de venta" subtitle="Sucursales propias abastecidas por el depósito. Sus usuarios se crean en Usuarios con rol Punto de venta."
-        actions={<button className="btn-primary" onClick={() => setEditing({})}><Icon name="plus" />Nuevo punto de venta</button>} />
+        actions={manage && <button className="btn-primary" onClick={() => setEditing({})}><Icon name="plus" />Nuevo punto de venta</button>} />
       <ErrorBox error={error} />
       {loading && !data ? <Loading /> : data?.length === 0 ? <Empty icon="store" title="Sin puntos de venta" /> : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -34,8 +37,8 @@ export default function PointsOfSale() {
                 ))}
               </dl>
               <div className="mt-5 flex gap-2">
-                <Link to={`/app/puntos-venta/${p.id}`} className="btn-primary flex-1">Stock y niveles</Link>
-                <button className="btn-ghost" onClick={() => setEditing(p)}>Editar</button>
+                <Link to={`${scopeBase(user)}/puntos-venta/${p.id}`} className="btn-primary flex-1">Stock y niveles</Link>
+                {manage && <button className="btn-ghost" onClick={() => setEditing(p)}>Editar</button>}
               </div>
             </article>
           ))}

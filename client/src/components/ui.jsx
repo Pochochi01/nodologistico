@@ -42,7 +42,8 @@ export function QtyStepper({ value, onChange, max = Infinity, label }) {
 /** Pestañas tipo "pill" reutilizables. */
 export function Tabs({ tabs, value, onChange }) {
   return (
-    <div className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="tablist">
+    // Wraps onto several rows instead of scrolling sideways (every tab is visible on a phone)
+    <div className="mb-4 flex flex-wrap gap-2" role="tablist">
       {tabs.map((t) => (
         <button key={t.key} role="tab" aria-selected={value === t.key} onClick={() => onChange(t.key)}
           className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-xl px-4 text-sm font-medium transition-colors duration-150 ${value === t.key ? 'bg-white text-ink-950' : 'bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]'}`}>
@@ -68,9 +69,10 @@ export function PageHeader({ title, subtitle, actions }) {
 
 export function Stat({ label, value, hint, accent = 'text-white' }) {
   return (
-    <div className="card p-5">
+    // Two KPIs per row on phones: smaller padding/figure there, and long amounts wrap instead of widening the page
+    <div className="card p-4 sm:p-5">
       <p className="text-xs font-medium uppercase tracking-wider text-slate-400">{label}</p>
-      <p className={`num mt-2 text-2xl font-semibold ${accent}`}>{value}</p>
+      <p className={`num mt-2 break-words text-xl font-semibold sm:text-2xl ${accent}`}>{value}</p>
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
     </div>
   );

@@ -61,8 +61,8 @@ export default function Products() {
       <PageHeader title="Productos" subtitle="Catálogo maestro del complejo: datos, imágenes, costo, IVA, utilidad y precio de venta."
         actions={<button className="btn-primary" onClick={() => setEditing({})}><Icon name="plus" />Nuevo producto</button>} />
 
-      <div className="card mb-4 grid gap-3 p-3 sm:p-4 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_220px_220px_140px_auto] lg:items-end">
-        <ArticlePicker className="md:col-span-2 lg:col-span-1" search={search} filterParams={filterParams} selected={o?.articulo}
+      <div className="card mb-4 grid gap-3 p-3 sm:p-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_200px_200px_130px_auto] xl:items-end">
+        <ArticlePicker className="md:col-span-2 xl:col-span-1" search={search} filterParams={filterParams} selected={o?.articulo}
           articuloId={f.articulo} onPick={(p) => { search.clear(); update({ articulo: p.id, q: '' }); }} onClearArticle={() => update({ articulo: '' })} />
         <Field label="Proveedor">
           <select className={`input ${opts.loading ? 'opacity-70' : ''}`} value={f.proveedor} onChange={(e) => update({ proveedor: e.target.value })} aria-label="Proveedor">
@@ -83,7 +83,7 @@ export default function Products() {
             <option value="">Todos</option><option value="activo">Activos</option><option value="inactivo">Inactivos</option>
           </select>
         </Field>
-        <button type="button" className="btn-ghost w-full lg:w-auto" disabled={!active} onClick={clear}><Icon name="x" />Limpiar filtros</button>
+        <button type="button" className="btn-ghost w-full xl:w-auto" disabled={!active} onClick={clear}><Icon name="x" />Limpiar filtros</button>
       </div>
 
       <ErrorBox error={error || opts.error} />

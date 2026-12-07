@@ -12,7 +12,7 @@ export default function Pricing() {
   return (
     <>
       <PageHeader title="Precios y canales" subtitle="Cada canal toma su lista específica vigente; si no tiene, usa la lista base." />
-      <div className="mb-6 flex gap-2 overflow-x-auto" role="tablist">
+      <div className="mb-6 flex flex-wrap gap-2" role="tablist">
         {TABS.map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
             className={`min-h-[44px] shrink-0 rounded-xl px-4 text-sm font-medium transition-colors duration-150 ${tab === k ? 'bg-white text-ink-950' : 'bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]'}`}>{l}</button>

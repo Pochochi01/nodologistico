@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useApi } from '../../hooks/useApi';
-import { useAuth } from '../../context/AuthContext';
+import { scopeBase, useAuth } from '../../context/AuthContext';
 import Icon from '../../components/Icon';
 import { Badge, Empty, ErrorBox, Loading, PageHeader, Spinner, Tabs, useToast } from '../../components/ui';
 import { fmtDateTime, fmtNum } from '../../utils/format';
@@ -18,6 +18,7 @@ const PAGE = 300;
  */
 export default function PosStock() {
   const { user, can } = useAuth();
+  const base = scopeBase(user);
   const params = useParams();
   const posId = user.rol === 'PUNTO_VENTA' ? user.point_of_sale_id : Number(params.id);
   const { data, loading, error, reload } = useApi(`/points-of-sale/${posId}/stock`);
@@ -81,8 +82,8 @@ export default function PosStock() {
     <>
       {user.rol !== 'PUNTO_VENTA' && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <Link to="/app/puntos-venta" className="inline-flex items-center gap-1 text-sm text-slate-400 hover:text-white"><Icon name="back" className="h-4 w-4" />Puntos de venta</Link>
-          <Link to={`/app/puntos-venta/${posId}/catalogo`} className="btn-ghost h-9 px-3 text-xs"><Icon name="cart" />Ver catálogo del PV</Link>
+          <Link to={`${base}/puntos-venta`} className="inline-flex items-center gap-1 text-sm text-slate-400 hover:text-white"><Icon name="back" className="h-4 w-4" />Puntos de venta</Link>
+          <Link to={`${base}/puntos-venta/${posId}/catalogo`} className="btn-ghost h-9 px-3 text-xs"><Icon name="cart" />Ver catálogo del PV</Link>
         </div>
       )}
       <PageHeader

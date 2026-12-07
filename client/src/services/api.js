@@ -53,7 +53,7 @@ api.interceptors.response.use(
     const message = error.response?.data?.error
       || (error.code === 'ECONNABORTED' ? 'El servidor tardó demasiado en responder' : null)
       || (!error.response ? 'No hay conexión con el servidor' : 'Error inesperado');
-    const normalized = Object.assign(new Error(message), { status });
+    const normalized = Object.assign(new Error(message), { status, details: error.response?.data?.details });
     // 403: the permissions may have changed (revoked) → let AuthContext revalidate the session
     if (status === 403) notifyPerm(error.response?.headers?.['x-perm-version'] || null, 'forbidden');
     if (status === 401 && !error.config?.url?.includes('/auth/login')) {

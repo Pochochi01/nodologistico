@@ -65,8 +65,10 @@ export default function Racks() {
           })()}
 
           {loading && !data ? <Loading /> : (
+            // Modules wrap onto new rows on narrow screens (aisle map readable on a phone without sideways scroll);
+            // the scroll is kept only as a safety net for a single module wider than the screen
             <div className="card overflow-x-auto p-4">
-              <div className="flex min-w-max gap-3">
+              <div className="flex flex-wrap gap-x-3 gap-y-4">
                 {grid.mods.map(([modulo, niveles]) => (
                   <div key={modulo} className="flex flex-col gap-1.5">
                     {grid.niveles.map((n) => (

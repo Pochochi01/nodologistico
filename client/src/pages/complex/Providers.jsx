@@ -6,17 +6,16 @@ import Icon from '../../components/Icon';
 import { Badge, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Spinner, Tabs, useToast } from '../../components/ui';
 import { PHONE_PREFIX, fmtPhone, phoneDigits, phoneError, phoneLocal } from '../../utils/phone';
 
-const isAdmin = (user) => ['SUPER_ADMIN', 'ADMIN_COMPLEJO'].includes(user.rol);
 
 export default function Providers() {
-  const { user } = useAuth();
+  const { can } = useAuth();
   const { data, loading, error, reload } = useApi('/providers');
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [vista, setVista] = useState('ACTIVO');
   const [busyId, setBusyId] = useState(null);
   const toast = useToast();
-  const admin = isAdmin(user);
+  const admin = can('proveedores.gestionar');
 
   const setStatus = async (p, estado) => {
     setBusyId(p.id);

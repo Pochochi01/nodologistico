@@ -36,7 +36,7 @@ export default function Orders() {
         )}
       />
 
-      <div className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="tablist">
+      <div className="mb-4 flex flex-wrap gap-2" role="tablist">
         {[['', 'Todos'], ...Object.entries(ESTADOS).map(([k, v]) => [k, v.label])].map(([k, l]) => (
           <button key={k} role="tab" aria-selected={estado === k} onClick={() => setParams(k ? { estado: k } : {})}
             className={`min-h-[40px] shrink-0 rounded-xl px-4 text-sm font-medium transition-colors duration-150 ${estado === k ? 'bg-white text-ink-950' : 'bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]'}`}>

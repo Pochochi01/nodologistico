@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useApi } from '../../hooks/useApi';
 import { useSmartSearch } from '../../hooks/useSmartSearch';
-import { useAuth } from '../../context/AuthContext';
+import { scopeBase, useAuth } from '../../context/AuthContext';
 import Icon from '../../components/Icon';
 import { Badge, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Spinner } from '../../components/ui';
 import { fmtMoney, fmtNum } from '../../utils/format';
@@ -19,6 +19,7 @@ const ESTADOS = [['', 'Todos'], ['con', 'Con stock'], ['sin', 'Sin stock'], ['ba
  */
 export default function OurProducts() {
   const { user } = useAuth();
+  const base = scopeBase(user);
   const params = useParams();
   const isPv = user.rol === 'PUNTO_VENTA';
   const posId = isPv ? user.point_of_sale_id : Number(params.id);
@@ -47,7 +48,7 @@ export default function OurProducts() {
 
   return (
     <>
-      {!isPv && <Link to={`/app/puntos-venta/${posId}`} className="mb-4 inline-flex items-center gap-1 text-sm text-slate-400 hover:text-white"><Icon name="back" className="h-4 w-4" />Stock del punto de venta</Link>}
+      {!isPv && <Link to={`${base}/puntos-venta/${posId}`} className="mb-4 inline-flex items-center gap-1 text-sm text-slate-400 hover:text-white"><Icon name="back" className="h-4 w-4" />Stock del punto de venta</Link>}
       <PageHeader title="Nuestros productos" subtitle="Catálogo del punto de venta con precio y stock disponible." />
 
       <div className="card mb-5 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">

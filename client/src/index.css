@@ -36,7 +36,9 @@ button, [role='tab'], [role='option'] {
 }
 
 @layer components {
-  .card { @apply rounded-2xl border border-white/[0.07] bg-ink-900/80 shadow-[0_1px_0_0_rgba(255,255,255,0.04)_inset]; }
+  /* min-w-0: cards are grid / flex items almost everywhere; without it a card grows to the min-content of its widest
+     child (a long name, a table) and pushes the whole page sideways on phones */
+  .card { @apply min-w-0 rounded-2xl border border-white/[0.07] bg-ink-900/80 shadow-[0_1px_0_0_rgba(255,255,255,0.04)_inset]; }
   .input {
     @apply w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 py-2.5 text-[15px] text-slate-100 placeholder:text-slate-500
            transition-[border-color,box-shadow] duration-150 focus:border-brand-400/60 focus:outline-none focus:ring-4 focus:ring-brand-400/10;
@@ -55,6 +57,25 @@ button, [role='tab'], [role='option'] {
   .tbl th { @apply sticky top-0 bg-ink-850 px-4 py-3 text-xs font-medium uppercase tracking-wider text-slate-400; }
   .tbl td { @apply border-t border-white/[0.05] px-4 py-3 align-middle; }
   .tbl tbody tr { @apply transition-colors duration-150 hover:bg-white/[0.02]; }
+
+  /* --- Stacked tables (utils/stackTables.js): on phones every row is a card, no horizontal scroll ---
+     Root cause of the sideways scroll on phones: .tbl had min-width 640px. Below md the table becomes a list of
+     cards; each cell shows its column header (data-label) on the left and the value on the right. */
+  @media (max-width: 767.98px) {
+    .table-wrap:has(> .tbl:not(.tbl-keep)) { @apply overflow-visible rounded-none border-0; }
+    .tbl:not(.tbl-keep) { @apply block min-w-0; }
+    .tbl:not(.tbl-keep) thead { @apply sr-only; }
+    .tbl:not(.tbl-keep) tbody, .tbl:not(.tbl-keep) tfoot { @apply block space-y-3; }
+    .tbl:not(.tbl-keep) tr { @apply block rounded-2xl border border-white/[0.07] bg-white/[0.02] px-4 py-2; }
+    .tbl:not(.tbl-keep) td { @apply flex min-w-0 items-center justify-between gap-3 border-0 px-0 py-1.5 text-right; overflow-wrap: anywhere; }
+    .tbl:not(.tbl-keep) td::before { content: attr(data-label); @apply max-w-[45%] shrink-0 text-left text-xs font-medium uppercase tracking-wider text-slate-500; }
+    .tbl:not(.tbl-keep) td[data-label='']::before, .tbl:not(.tbl-keep) td:not([data-label])::before { content: none; }
+    .tbl:not(.tbl-keep) td[data-label=''] { @apply justify-end; }
+    .tbl:not(.tbl-keep) td:first-child:not([data-label='']) { @apply text-[15px]; }
+    .tbl:not(.tbl-keep) td > * { @apply min-w-0; }
+    .tbl:not(.tbl-keep) td .whitespace-nowrap, .tbl:not(.tbl-keep) td.whitespace-nowrap { white-space: normal; }
+    .tbl:not(.tbl-keep) td .input { @apply max-w-[60%]; }
+  }
   .num { @apply font-mono tabular-nums; }
 
   /* --- Operator mode (POS, transfers): continuous loading from a phone --- */

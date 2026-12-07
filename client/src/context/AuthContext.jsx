@@ -99,6 +99,9 @@ export function AuthProvider({ children }) {
 
 export const useAuth = () => useContext(AuthContext);
 
+/** Base path of the complex screens for the user's scope: administrators /app, depot staff /picking. */
+export const scopeBase = (user) => (user?.rol === 'OPERARIO' ? '/picking' : '/app');
+
 export const homeFor = (user) => ({
   SUPER_ADMIN: '/super',
   ADMIN_COMPLEJO: '/app',

@@ -70,10 +70,10 @@ function Settings({ s, publicUrl }) {
   const removeBanner = async (id) => { try { await api.delete(`/catalog-admin/banners/${id}`); banners.reload(); } catch (e) { toast(e.message, 'rose'); } };
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
-      <form onSubmit={save} className="card space-y-4 p-5">
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <form onSubmit={save} className="card min-w-0 space-y-4 p-5">
         <label className="flex items-center justify-between gap-4 rounded-xl bg-white/[0.03] p-4">
-          <span><span className="block font-medium text-white">Publicar catálogo</span><span className="text-sm text-slate-400">Visible sin iniciar sesión en <span className="num text-brand-300">{publicUrl}</span></span></span>
+          <span className="min-w-0"><span className="block font-medium text-white">Publicar catálogo</span><span className="text-sm text-slate-400">Visible sin iniciar sesión en <span className="num break-all text-brand-300">{publicUrl}</span></span></span>
           <input type="checkbox" className="h-5 w-5 accent-brand-400" checked={Boolean(f.publico)} onChange={set('publico')} />
         </label>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -99,7 +99,7 @@ function Settings({ s, publicUrl }) {
         <button className="btn-primary w-full" disabled={busy}>{busy ? <Spinner /> : 'Guardar'}</button>
       </form>
 
-      <div className="space-y-6">
+      <div className="min-w-0 space-y-6">
         <section className="card p-5">
           <h3 className="mb-3 font-semibold text-white">Logo</h3>
           <div className="flex items-center gap-4">
@@ -108,7 +108,7 @@ function Settings({ s, publicUrl }) {
           </div>
         </section>
         <section className="card p-5">
-          <div className="mb-3 flex items-center justify-between"><h3 className="font-semibold text-white">Banners</h3><UploadButton url="/catalog-admin/banners" label="Agregar" onDone={banners.reload} /></div>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-white">Banners</h3><UploadButton url="/catalog-admin/banners" label="Agregar" onDone={banners.reload} /></div>
           <p className="mb-3 text-xs text-slate-500">Formato 3:1. El primero se usa en la portada de la revista.</p>
           <ul className="space-y-2">
             {banners.data?.map((b) => (
@@ -173,7 +173,7 @@ function ProductCatalogModal({ product, categories, onClose, onChanged }) {
     <Modal open onClose={onClose} title={product.nombre_producto} wide>
       <div className="grid gap-6 md:grid-cols-2">
         <section>
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold text-white">Imágenes</h3>
             <UploadButton url={`/catalog-admin/products/${product.id}/images`} onDone={refresh} />
           </div>
@@ -292,8 +292,8 @@ function MagazineGenerator({ slug, publico }) {
   }).toString();
   const toggleCat = (id) => setO({ ...o, categorias: sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id] });
   return (
-    <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
-      <section className="card space-y-4 p-5">
+    <div className="grid gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
+      <section className="card min-w-0 space-y-4 p-5">
         <h3 className="font-semibold text-white">Contenido</h3>
         {[['portada', 'Portada con logo y título'], ['banners', 'Banner en la portada'], ['destacados', 'Sección de productos destacados']].map(([k, l]) => (
           <label key={k} className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-brand-400" checked={o[k]} onChange={(e) => setO({ ...o, [k]: e.target.checked })} />{l}</label>

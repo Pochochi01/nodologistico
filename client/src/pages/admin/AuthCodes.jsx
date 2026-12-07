@@ -31,8 +31,9 @@ export default function AuthCodes() {
   return (
     <>
       <PageHeader title="Códigos de autorización" subtitle="Para que un cajero anule o modifique una venta cerrada. Un solo uso, con vencimiento." />
-      <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
-        <section className="card p-5">
+      <div className="grid gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
+        {/* minmax(0,1fr) + min-w-0: a grid track never grows to the min-content of its table (page overflow) */}
+        <section className="card min-w-0 p-5">
           {code && left > 0 ? (
             <div className="text-center">
               <p className="text-xs uppercase tracking-widest text-slate-500">Código</p>
@@ -49,7 +50,7 @@ export default function AuthCodes() {
             </form>
           )}
         </section>
-        <section>
+        <section className="min-w-0">
           <ErrorBox error={error} />
           {loading && !data ? <Loading /> : (
             <div className="table-wrap">

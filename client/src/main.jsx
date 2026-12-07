@@ -6,8 +6,10 @@ import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './components/ui';
 import './index.css';
 import { installVisualViewport } from './hooks/useVisualViewport';
+import { installStackedTables } from './utils/stackTables';
 
 installVisualViewport();
+installStackedTables();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

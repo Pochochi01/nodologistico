@@ -59,6 +59,23 @@ function Guard({ roles, module, needsComplex = false, children }) {
 
 const ADMIN = ['SUPER_ADMIN', 'ADMIN_COMPLEJO'];
 
+/** Complex screens: [path, page, module key]. Served under /app (administrators) and /picking (depot staff). */
+const ADMIN_PAGES = [
+  // [path, page, module key]
+  ['pedidos', <Orders />, 'pedidos'], ['stock', <Stock />, 'stock'], ['recepcion', <Reception />, 'recepcion'],
+  ['productos', <Products />, 'productos'], ['precios', <Pricing />, 'precios'], ['proveedores', <Providers />, 'proveedores'],
+  ['usuarios', <Users />, 'usuarios'], ['transferencias', <Transfers />, 'transferencias'], ['reposicion', <Replenishment />, 'reposicion'],
+  ['puntos-venta', <PointsOfSale />, 'puntos-venta'], ['puntos-venta/:id', <PosStock />, 'puntos-venta'],
+  ['puntos-venta/:id/catalogo', <OurProducts />, 'puntos-venta'], ['movimientos', <Movements />, 'movimientos'],
+  ['racks', <Racks />, 'racks'], ['roles', <Roles />, 'roles'], ['configuracion', <LogisticsSettings />, 'configuracion'],
+  ['logistica', <LogisticsDashboard />, 'logistica'], ['reabastecimiento', <LocationTasks />, 'reabastecimiento'],
+  ['pos', <PosTerminal />, 'pos'], ['ventas', <Sales />, 'ventas'], ['clientes-pos', <Customers />, 'clientes-pos'],
+  ['autorizaciones', <AuthCodes />, 'autorizaciones'], ['catalogo', <CatalogAdmin />, 'catalogo'],
+  ['importar-articulos', <ProductImport />, 'importar-articulos'],
+  ['control-operativo', <OperationalControl />, 'control-operativo'], ['control-operativo/:id', <PosControlDetail />, 'control-operativo'],
+  ['control-operativo/caja/:id', <SessionControlDetail />, 'control-operativo'], ['gastos', <CashExpenses />, 'gastos'],
+];
+
 export default function App() {
   const { user, loading } = useAuth();
   return (
@@ -73,32 +90,17 @@ export default function App() {
         <Route path="/super" element={<Guard roles={['SUPER_ADMIN']} module="complejos"><Complexes /></Guard>} />
 
         <Route path="/app" element={<Guard roles={ADMIN} module="panel" needsComplex><Dashboard /></Guard>} />
-        {[
-          // [path, page, module key]
-          ['pedidos', <Orders />, 'pedidos'], ['stock', <Stock />, 'stock'], ['recepcion', <Reception />, 'recepcion'],
-          ['productos', <Products />, 'productos'], ['precios', <Pricing />, 'precios'], ['proveedores', <Providers />, 'proveedores'],
-          ['usuarios', <Users />, 'usuarios'], ['transferencias', <Transfers />, 'transferencias'], ['reposicion', <Replenishment />, 'reposicion'],
-          ['puntos-venta', <PointsOfSale />, 'puntos-venta'], ['puntos-venta/:id', <PosStock />, 'puntos-venta'],
-          ['puntos-venta/:id/catalogo', <OurProducts />, 'puntos-venta'], ['movimientos', <Movements />, 'movimientos'],
-          ['racks', <Racks />, 'racks'], ['roles', <Roles />, 'roles'], ['configuracion', <LogisticsSettings />, 'configuracion'],
-          ['logistica', <LogisticsDashboard />, 'logistica'], ['reabastecimiento', <LocationTasks />, 'reabastecimiento'],
-          ['pos', <PosTerminal />, 'pos'], ['ventas', <Sales />, 'ventas'], ['clientes-pos', <Customers />, 'clientes-pos'],
-          ['autorizaciones', <AuthCodes />, 'autorizaciones'], ['catalogo', <CatalogAdmin />, 'catalogo'],
-          ['importar-articulos', <ProductImport />, 'importar-articulos'],
-          ['control-operativo', <OperationalControl />, 'control-operativo'], ['control-operativo/:id', <PosControlDetail />, 'control-operativo'],
-          ['control-operativo/caja/:id', <SessionControlDetail />, 'control-operativo'], ['gastos', <CashExpenses />, 'gastos'],
-        ].map(([p, el, mod]) => (
+        {ADMIN_PAGES.map(([p, el, mod]) => (
           <Route key={p} path={`/app/${p}`} element={<Guard roles={ADMIN} module={mod} needsComplex>{el}</Guard>} />
         ))}
+        {/* Depot staff: EVERY complex screen is also served under /picking (the server derives /picking/x for each
+            module, services/modules.js). The <Guard module> decides with the CURRENT permissions of the user's role,
+            so a permission granted to a depot role always has its menu entry AND its route. */}
+        {ADMIN_PAGES.map(([p, el, mod]) => (
+          <Route key={`op-${p}`} path={`/picking/${p}`} element={<Guard roles={['OPERARIO']} module={mod}>{el}</Guard>} />
+        ))}
 
-        {[
-          ['/picking', <Picking />, 'picking'], ['/picking/recepcion', <Reception />, 'recepcion'], ['/picking/stock', <Stock />, 'stock'],
-          ['/picking/transferencias', <Transfers />, 'transferencias'], ['/picking/reposicion', <Replenishment />, 'reposicion'],
-          ['/picking/racks', <Racks />, 'racks'], ['/picking/reabastecimiento', <LocationTasks />, 'reabastecimiento'],
-          ['/picking/logistica', <LogisticsDashboard />, 'logistica'],
-          ['/picking/control-operativo', <OperationalControl />, 'control-operativo'], ['/picking/control-operativo/:id', <PosControlDetail />, 'control-operativo'],
-          ['/picking/control-operativo/caja/:id', <SessionControlDetail />, 'control-operativo'],
-        ].map(([p, el, mod]) => <Route key={p} path={p} element={<Guard roles={['OPERARIO']} module={mod}>{el}</Guard>} />)}
+        <Route path="/picking" element={<Guard roles={['OPERARIO']} module="picking"><Picking /></Guard>} />
 
         {[
           ['/pv', <PosDashboard />, 'panel'], ['/pv/pedidos', <Transfers />, 'pv-pedidos'], ['/pv/stock', <PosStock />, 'pv-stock'],
