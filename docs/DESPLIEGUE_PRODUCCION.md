@@ -1,4 +1,4 @@
-# Despliegue en producción — NodoLogistico (www.nodologistico.net)
+# Despliegue en producción — NodoLogistico (nodologistico.net)
 
 Ubuntu Server · Nginx · PM2 · MySQL. HTTPS posterior con `certbot --nginx`.
 
@@ -49,7 +49,7 @@ En producción, la API **no arranca** si falta `CLIENT_ORIGIN`, si `JWT_SECRET` 
 `HOST` (127.0.0.1), `JWT_EXPIRES_IN` (8h), `MAX_UPLOAD_SIZE` (5), `MAX_IMAGES_PER_PRODUCT` (4), `BCRYPT_COST` (12), `CACHE_TTL_MS`, `PUBLIC_ORDER_LIMIT` (8), `PUBLIC_PDF_LIMIT` (10), `SMTP_*` (sin `SMTP_HOST` el correo queda desactivado), `VITE_API_URL` (vacía).
 
 ## Valores de ejemplo
-Ver `server/.env.production`: `HOST=127.0.0.1`, `PORT=4000`, `CLIENT_ORIGIN=https://www.nodologistico.net`, `DB_HOST=127.0.0.1`, `DB_USER=nodo_app`, `PRODUCT_IMAGE_PATH=/var/lib/nodologistico/uploads`.
+Ver `server/.env.production`: `HOST=127.0.0.1`, `PORT=5008`, `CLIENT_ORIGIN=https://nodologistico.net`, `DB_HOST=127.0.0.1`, `DB_USER=nodo_app`, `PRODUCT_IMAGE_PATH=/var/lib/nodologistico/uploads`.
 
 ## Valores que deben completarse manualmente
 - `DB_PASSWORD`: la clave de `nodo_app` creada con `db/create_app_users.sql`.
@@ -78,7 +78,7 @@ No tiene bloques SSL: `certbot --nginx` los agrega a los dos *server blocks*.
 sudo apt update && sudo apt install -y nginx mysql-server git
 curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt install -y nodejs
 sudo npm i -g pm2
-sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable   # el 4000 y el 3306 NO se abren
+sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable   # el 5008 y el 3306 NO se abren
 
 # 2. Código
 sudo mkdir -p /var/www/nodologistico /var/lib/nodologistico/uploads
@@ -113,12 +113,12 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo chmod o+x /var/www /var/www/nodologistico /var/www/nodologistico/client   # Nginx (www-data) lee client/dist
 
 # 8. Comprobaciones (deben funcionar ANTES del certificado)
-curl -I  http://nodologistico.net                 # 301 → https://www.nodologistico.net/
-curl -s  http://www.nodologistico.net/api/health  # {"ok":true}
-curl -I  http://www.nodologistico.net/app/productos   # 200 (fallback SPA)
+curl -I  http://www.nodologistico.net             # 301 → https://nodologistico.net/
+curl -s  http://nodologistico.net/api/health  # {"ok":true}
+curl -I  http://nodologistico.net/app/productos   # 200 (fallback SPA)
 
 # 9. HTTPS (con el DNS de ambos nombres apuntando al VPS)
-sudo certbot --nginx -d www.nodologistico.net -d nodologistico.net --redirect
+sudo certbot --nginx -d nodologistico.net -d www.nodologistico.net --redirect
 ```
 
 **Actualizaciones posteriores:**
