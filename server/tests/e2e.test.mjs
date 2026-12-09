@@ -516,7 +516,7 @@ test('F3 cajas: apertura única, venta exige caja abierta, numeración propia po
   await ensureOpen('pv1', c1.id); await ensureOpen('pv1', c2.id);
   assert.equal((await call('POST', `/registers/${c1.id}/open`, 'pv1', { monto_inicial: 0 })).s, 409, 'una sesión abierta por caja');
   const otherReg = (await pvRegisters('adm')).find((r) => r.pos_codigo === 'PV02');
-  assert.equal((await call('POST', `/registers/${otherReg.id}/open`, 'pv1', {})).s, 404, 'caja de otro PV');
+  assert.equal((await call('POST', `/registers/${otherReg.id}/open`, 'pv1', { monto_inicial: 0 })).s, 404, 'caja de otro PV');
 
   const prod = (await cat(c1.id)).j.find((p) => p.stock > 5);
   const customer = (await call('GET', '/customers?q=28111222', 'pv1')).j[0];
@@ -1032,7 +1032,7 @@ async function upload(path, who, csv, { name = 'articulos.csv', type = 'text/csv
   const r = await fetch(B + path, { method: 'POST', headers: { Authorization: `Bearer ${tk[who]}`, ...headers }, body: fd });
   return { s: r.status, j: await r.json().catch(() => null) };
 }
-const gp = {}; // complejo habilitado de prueba (en producción: "Gabriel Prieto", habilitado por la migración 009)
+const gp = {}; // complejo habilitado de prueba (en producción: "MotoRepuestos Prieto", habilitado por la migración 009 con su nombre anterior)
 const CSV1 = [
   'CATEGORIA;PROVEEDOR;CODIGO;ARTICULO;PRECIO',
   'ACEITE;STM;6630;ACEITE WANDER 2T X100CC;1830',
@@ -1050,7 +1050,7 @@ const gpCounts = (id) => one(`SELECT (SELECT COUNT(*) FROM products WHERE comple
   (SELECT COUNT(*) FROM providers WHERE complex_id = ?) v, (SELECT COUNT(*) FROM price_lists WHERE complex_id = ?) l`, [id, id, id, id]);
 
 test('Importación CSV: solo complejos habilitados y usuarios con permiso', async () => {
-  const c = await call('POST', '/admin/complexes', 'sa', { nombre: 'Gabriel Prieto Test', ubicacion: 'Test',
+  const c = await call('POST', '/admin/complexes', 'sa', { nombre: 'MotoRepuestos Prieto Test', ubicacion: 'Test',
     admin: { nombre: 'Admin GP', email: 'admin.gp@demo.com', password: 'Demo1234!Gp' } });
   assert.equal(c.s, 201);
   gp.id = c.j.id;
@@ -2516,4 +2516,230 @@ test('Usuarios: borrado definitivo seguro (dependencias, último admin, sí mism
   assert.equal((await call('POST', '/users', 'supN', { nombre: 'E', email: `${n}esc@demo.com`, password: 'Demo1234!', rol: 'ADMIN_COMPLEJO', role_id: agN.id })).s, 403);
   assert.equal((await call('PUT', `/users/${other}`, 'supN', { role_id: agN.id })).s, 403);
   assert.equal((await call('DELETE', `/users/${other}`, 'supN')).s, 200, 'a lower user can be managed');
+});
+
+test('Caja: el saldo inicial entra en el saldo esperado junto a ventas en efectivo, ingresos, gastos y retiros; cierre con sobrante, faltante y cuadrado', async () => {
+  const reg = (await call('GET', '/registers', 'pv1')).j[0];
+  const session = async () => (await call('GET', `/registers/${reg.id}/session`, 'pv1')).j;
+  if (reg.session_id) { const s0 = await session(); await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: Math.max(0, s0.efectivo_esperado) }); }
+  const lastAudit = (accion) => one('SELECT * FROM audit_log WHERE accion = ? ORDER BY id DESC LIMIT 1', [accion]);
+
+  // Apertura: monto obligatorio, no negativo, sin cajas duplicadas, auditada
+  assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', {})).s, 400, 'monto inicial obligatorio');
+  assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: -1 })).s, 400, 'sin montos negativos');
+  assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 'abc' })).s, 400);
+  assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 10000 })).s, 201);
+  assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 10000 })).s, 409, 'sin cajas duplicadas abiertas');
+  let s = await session();
+  const ap = await lastAudit('APERTURA_CAJA');
+  assert.equal(ap.entidad_id, s.id);
+  const apv = typeof ap.valor_nuevo === 'string' ? JSON.parse(ap.valor_nuevo) : ap.valor_nuevo;
+  assert.equal(apv.saldo_inicial, 10000); assert.equal(apv.caja_id, s.id); assert.ok(apv.usuario && apv.fecha);
+  assert.equal(s.efectivo_esperado, 10000, 'caso base: solo el saldo inicial');
+
+  // Caso 1: saldo inicial + ventas en efectivo
+  const prod = (await call('GET', `/pos-catalog?register_id=${reg.id}`, 'pv1')).j.find((p) => p.stock > 3 && p.precio > 0);
+  const customer = (await call('GET', '/customers?q=28111222', 'pv1')).j[0];
+  const sale = await call('POST', '/sales', 'pv1', { register_id: reg.id, customer_id: customer.id, items: [{ product_id: prod.id, cantidad: 2 }], condicion: 'CONTADO', pagos: [{ metodo: 'EFECTIVO', monto: 1e6 }] });
+  assert.equal(sale.s, 201, JSON.stringify(sale.j));
+  const ventas = Number(sale.j.total);
+  const card = await call('POST', '/sales', 'pv1', { register_id: reg.id, customer_id: customer.id, items: [{ product_id: prod.id, cantidad: 1 }], condicion: 'CONTADO', pagos: [{ metodo: 'TARJETA', monto: prod.precio }] });
+  assert.equal(card.s, 201);
+  s = await session();
+  const r2 = (n) => Math.round(n * 100) / 100;
+  assert.equal(s.balance.ventas_efectivo, ventas, 'solo el efectivo neto (el vuelto no queda en caja; la tarjeta no se cuenta)');
+  assert.equal(s.efectivo_esperado, r2(10000 + ventas));
+
+  // Caso 2: − gastos
+  assert.equal((await sendExpense('POST', `/registers/${reg.id}/expenses`, 'pv1', { concepto: 'Limpieza', monto: 800 })).s, 201);
+  s = await session();
+  assert.equal(s.efectivo_esperado, r2(10000 + ventas - 800));
+
+  // Caso 3: + ingresos (validados y auditados)
+  const mv = (body, who = 'pv1') => call('POST', `/registers/${reg.id}/movements`, who, body);
+  assert.equal((await mv({ tipo: 'INGRESO', monto: 0, motivo: 'x' })).s, 400);
+  assert.equal((await mv({ tipo: 'INGRESO', monto: -5, motivo: 'x' })).s, 400);
+  assert.equal((await mv({ tipo: 'OTRO', monto: 5, motivo: 'x' })).s, 400);
+  assert.equal((await mv({ tipo: 'INGRESO', monto: 5, motivo: ' ' })).s, 400);
+  assert.equal((await mv({ tipo: 'INGRESO', monto: 5, motivo: 'x' }, 'op')).s, 403);
+  assert.equal((await mv({ tipo: 'INGRESO', monto: 5, motivo: 'x' }, 'pvSur')).s, 404);
+  const ing = await mv({ tipo: 'INGRESO', monto: 500, motivo: 'Refuerzo de cambio' });
+  assert.equal(ing.s, 201, JSON.stringify(ing.j));
+  assert.equal(ing.j.saldo_disponible, r2(10000 + ventas - 800 + 500));
+  assert.ok(await lastAudit('INGRESO_CAJA'));
+
+  // Caso 4: − retiros (no más que el efectivo disponible)
+  s = await session();
+  assert.equal((await mv({ tipo: 'RETIRO', monto: s.efectivo_esperado + 1, motivo: 'Depósito' })).s, 422, 'no se retira más de lo que hay');
+  assert.equal((await mv({ tipo: 'RETIRO', monto: 700, motivo: 'Depósito en banco' })).s, 201);
+  assert.ok(await lastAudit('RETIRO_CAJA'));
+  s = await session();
+  const esperado = r2(10000 + ventas + 500 - 800 - 700);
+  assert.equal(s.efectivo_esperado, esperado, 'saldo inicial + ventas efectivo + ingresos − gastos − retiros');
+  assert.deepEqual([s.balance.saldo_inicial, s.balance.ingresos, s.balance.gastos, s.balance.retiros], [10000, 500, 800, 700]);
+  assert.equal((await call('GET', `/registers/${reg.id}/movements`, 'pv1')).j.length, 2);
+
+  // Caso 5: cierre con diferencia positiva (sobrante) — snapshot y auditoría completos
+  assert.equal((await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: -1 })).s, 400);
+  const c = await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: esperado + 50 });
+  assert.equal(c.s, 200, JSON.stringify(c.j));
+  assert.equal(c.j.diferencia, 50); assert.equal(c.j.estado_cierre, 'SOBRANTE');
+  const row = await one('SELECT * FROM cash_sessions WHERE id = ?', [s.id]);
+  assert.deepEqual([row.monto_inicial, row.total_ventas_efectivo, row.total_ingresos, row.total_gastos, row.total_retiros, row.efectivo_esperado, row.efectivo_declarado, row.diferencia_cierre].map(Number),
+    [10000, ventas, 500, 800, 700, esperado, r2(esperado + 50), 50]);
+  const ci = await lastAudit('CIERRE_CAJA');
+  const civ = typeof ci.valor_nuevo === 'string' ? JSON.parse(ci.valor_nuevo) : ci.valor_nuevo;
+  for (const k of ['usuario', 'caja_id', 'saldo_inicial', 'ventas', 'ingresos', 'gastos', 'retiros', 'saldo_esperado', 'saldo_contado', 'diferencia']) assert.ok(k in civ, `auditoría CIERRE_CAJA.${k}`);
+  assert.equal(civ.saldo_inicial, 10000); assert.equal(civ.diferencia, 50);
+  assert.equal((await mv({ tipo: 'INGRESO', monto: 5, motivo: 'tarde' })).s, 409, 'caja cerrada: sin movimientos');
+  // Control operativo y comprobante imprimible: mismas cifras
+  const det = (await call('GET', `/controls/sessions/${s.id}`, 'adm')).j.sesion;
+  assert.equal(det.efectivo_esperado, esperado); assert.equal(det.diferencia, 50); assert.equal(det.estado_cierre, 'SOBRANTE');
+  assert.equal(det.recaudacion_declarada - det.recaudacion_esperada, 50, 'recaudación declarada − esperada = diferencia de caja');
+  const pr = (await call('GET', `/cash-sessions/${s.id}/closing`, 'pv1')).j;
+  assert.equal(pr.efectivo_esperado, esperado); assert.equal(pr.movimientos.length, 2);
+  assert.equal((await call('GET', `/cash-sessions/${s.id}/closing`, 'pvSur')).s, 404);
+  const csv = await (await fetch(`${B}/controls/reports/cajas?format=csv`, { headers: { Authorization: `Bearer ${tk.adm}` } })).text();
+  for (const h of ['Saldo inicial', 'Ventas efectivo', 'Ingresos', 'Retiros', 'Saldo esperado', 'Saldo contado', 'Estado de cierre', 'Sobrante de caja']) assert.ok(csv.includes(h), `reporte cajas: ${h}`);
+
+  // Caso 6: diferencia negativa (faltante) · Caso 7: diferencia cero (cuadrado)
+  assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 1000 })).s, 201);
+  const f = (await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: 990 })).j;
+  assert.equal(f.diferencia, -10); assert.equal(f.estado_cierre, 'FALTANTE');
+  assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 1000 })).s, 201);
+  const z = (await call('POST', `/registers/${reg.id}/close`, 'pv1', { efectivo_declarado: 1000 })).j;
+  assert.equal(z.diferencia, 0); assert.equal(z.estado_cierre, 'CUADRADO', 'saldo inicial contado = cierre cuadrado (no un sobrante)');
+});
+
+test('Pedidos: selector de clientes activos con búsqueda por nombre, razón social, CUIT, teléfono y dirección; sin inactivos', async () => {
+  const all = await call('GET', '/clients/lookup', 'adm');
+  assert.equal(all.s, 200, JSON.stringify(all.j));
+  assert.ok(all.j.items.length >= 5, 'sin texto lista los clientes activos');
+  const c = all.j.items.find((x) => x.razon_social === 'Distribuidora Mayor');
+  assert.ok(c && c.sales_channel_id && c.canal_nombre && c.direccion, 'resumen: razón social, canal, dirección');
+  for (const k of ['password_hash', 'role_id', 'rol']) assert.ok(!(k in c), `no expone ${k}`);
+  const find = async (q) => (await call('GET', `/clients/lookup?q=${encodeURIComponent(q)}`, 'adm')).j.items.map((x) => x.id);
+  assert.deepEqual(await find('mayor distrib'), [c.id], 'tokens en cualquier orden');
+  assert.ok((await find(c.cuit)).includes(c.id), 'por CUIT/documento');
+  await db.query("UPDATE users SET apellido = 'Zárate', telefono = '3815559911' WHERE id = ?", [c.id]);
+  assert.ok((await find('zarate')).includes(c.id), 'por apellido, sin acentos');
+  assert.ok((await find('5559911')).includes(c.id), 'por teléfono');
+  await db.query('UPDATE users SET activo = 0 WHERE id = ?', [c.id]);
+  try {
+    assert.ok(!(await find('mayor distrib')).length, 'un cliente inactivo no se ofrece');
+    assert.equal((await call('POST', '/orders/quote', 'adm', { cliente_id: c.id, items: [{ product_id: 1, cantidad: 1 }] })).s, 404, 'ni se le carga un pedido');
+  } finally { await db.query('UPDATE users SET activo = 1 WHERE id = ?', [c.id]); }
+  assert.ok(!(await call('GET', '/clients/lookup', 'admSur')).j.items.some((x) => x.id === c.id), 'aislamiento por complejo');
+  assert.equal((await call('GET', '/clients/lookup', 'cMin')).s, 403);
+  assert.equal((await call('GET', '/clients/lookup', 'pv1')).s, 403);
+  // POS customers in PV orders: only active ones
+  const maria = (await call('GET', '/customers?q=28111222', 'pv1')).j[0];
+  await db.query('UPDATE customers SET activo = 0 WHERE id = ?', [maria.id]);
+  try { assert.equal((await call('GET', '/customers?q=28111222&activo=1', 'pv1')).j.length, 0); } finally { await db.query('UPDATE customers SET activo = 1 WHERE id = ?', [maria.id]); }
+});
+
+test('Stock: el POS no ofrece productos sin stock; pedidos, catálogo y Productos sí (con filtro con/sin stock)', async () => {
+  const reg = (await call('GET', '/registers', 'pv1')).j[0];
+  if (!reg.session_id) assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 0 })).s, 201);
+  const cat = (await call('GET', `/pos-catalog?register_id=${reg.id}`, 'pv1')).j;
+  const p = cat[0];
+  const { s: before } = await one('SELECT stock_actual s FROM pos_stock WHERE point_of_sale_id = ? AND product_id = ?', [reg.point_of_sale_id, p.id]);
+  await db.query('UPDATE pos_stock SET stock_actual = 0 WHERE point_of_sale_id = ? AND product_id = ?', [reg.point_of_sale_id, p.id]);
+  try {
+    const after = (await call('GET', `/pos-catalog?register_id=${reg.id}`, 'pv1')).j;
+    assert.ok(after.every((x) => x.stock > 0), 'el POS solo lista stock > 0');
+    assert.ok(!after.some((x) => x.id === p.id), 'el producto sin stock no aparece en el POS');
+    const customer = (await call('GET', '/customers?q=28111222', 'pv1')).j[0];
+    assert.equal((await call('POST', '/sales', 'pv1', { register_id: reg.id, customer_id: customer.id, items: [{ product_id: p.id, cantidad: 1 }], condicion: 'CONTADO', pagos: [{ metodo: 'EFECTIVO', monto: 1e6 }] })).s, 409, 'tampoco se vende por API');
+    const ours = await call('GET', `/points-of-sale/${reg.point_of_sale_id}/catalog?stock=sin&limit=200`, 'pv1');
+    assert.equal(ours.s, 200, JSON.stringify(ours.j));
+    const list = ours.j.items || ours.j;
+    assert.ok(list.some((x) => (x.id ?? x.product_id) === p.id), 'sí en Nuestros productos (Sin stock)');
+  } finally { await db.query('UPDATE pos_stock SET stock_actual = ? WHERE point_of_sale_id = ? AND product_id = ?', [before, reg.point_of_sale_id, p.id]); }
+  // Orders: the depot catalog includes products without stock when asked (badge, not orderable)
+  const posId = reg.point_of_sale_id;
+  const dep = (await call('GET', `/points-of-sale/${posId}/depot-availability?origen=deposito&incluir_sin_stock=1`, 'adm')).j;
+  const depOnly = (await call('GET', `/points-of-sale/${posId}/depot-availability?origen=deposito`, 'adm')).j;
+  assert.ok(dep.length >= depOnly.length && depOnly.every((x) => x.disponible > 0));
+  const zero = await one(`SELECT p.id FROM products p WHERE p.complex_id = 1 AND p.activo = 1
+    AND NOT EXISTS (SELECT 1 FROM inventory_batches b WHERE b.product_id = p.id AND b.stock_fisico > 0) LIMIT 1`)
+    || (await call('POST', '/products', 'adm', { sku: `SS${Date.now() % 1e6}`, nombre_producto: 'Sin stock de prueba', costo_base: 10 })).j;
+  assert.ok(dep.some((x) => x.product_id === zero.id && x.indicador === 'SIN_STOCK'), 'producto sin stock listado como SIN_STOCK');
+  // Productos: filter + faceted counts
+  const all = (await call('GET', '/products/search?limit=100', 'adm')).j;
+  const con = (await call('GET', '/products/search?stock=con&limit=100', 'adm')).j;
+  const sin = (await call('GET', '/products/search?stock=sin&limit=100', 'adm')).j;
+  assert.equal(con.total + sin.total, all.total);
+  assert.ok(con.items.every((x) => x.stock_total > 0) && sin.items.every((x) => x.stock_total <= 0));
+  assert.equal((await call('GET', `/products/search?stock=sin&product_id=${zero.id}`, 'adm')).j.total, 1, 'el producto sin stock está en "Sin stock"');
+  assert.equal((await call('GET', `/products/search?stock=con&product_id=${zero.id}`, 'adm')).j.total, 0);
+  const f = (await call('GET', '/products/filters', 'adm')).j;
+  assert.deepEqual(f.stock, { con: con.total, sin: sin.total });
+  assert.equal((await call('GET', '/products/search?stock=raro', 'adm')).j.total, all.total, 'valor inválido = todos');
+});
+
+test('Imágenes de producto: miniatura uniforme 480×480 (cover) para horizontales, verticales, cuadradas, grandes y chicas', async () => {
+  const p = (await call('POST', '/products', 'adm', { sku: `TH${Date.now() % 1e6}`, nombre_producto: 'Miniaturas', costo_base: 10 })).j;
+  const cases = [[3000, 800], [600, 2400], [1000, 1000], [120, 90]];
+  for (const [i, [w, h]] of cases.entries()) {
+    const r = await upImg(p.id, 'adm', await imgBuf(w, h), { fields: { slot: i ? 'secundaria' : 'principal' } });
+    assert.equal(r.s, 201, JSON.stringify(r.j));
+    const { archivo } = await one('SELECT archivo FROM product_images WHERE id = ?', [r.j.id]);
+    const thumb = await sharpMod(await fsMod.readFile(pathMod.join(uploadsDir, `${archivo}_t.webp`))).metadata();
+    assert.deepEqual([thumb.format, thumb.width, thumb.height], ['webp', 480, 480], `miniatura de ${w}×${h}`);
+    const mainBuf = await fsMod.readFile(pathMod.join(uploadsDir, `${archivo}.webp`));
+    const main = await sharpMod(mainBuf).metadata();
+    assert.ok(main.width <= 1400 && main.height <= 1400, 'la principal no se recorta (vista ampliada)');
+    if (w > 1400 || h > 1400) assert.ok(Math.abs(main.width / main.height - h / w) < 0.02, 'mantiene la proporción (imgBuf trae EXIF orientación 6: rota 90°)');
+  }
+});
+
+test('Comprobantes A4: PDF de venta y de cobranza, alcance por PV, link firmado para WhatsApp (público, inalterable y con vencimiento)', async () => {
+  const reg = (await call('GET', '/registers', 'pv1')).j[0];
+  if (!reg.session_id) assert.equal((await call('POST', `/registers/${reg.id}/open`, 'pv1', { monto_inicial: 0 })).s, 201);
+  const prod = (await call('GET', `/pos-catalog?register_id=${reg.id}`, 'pv1')).j.find((x) => x.stock > 1);
+  const customer = (await call('GET', '/customers?q=28111222', 'pv1')).j[0];
+  const sale = await call('POST', '/sales', 'pv1', { register_id: reg.id, customer_id: customer.id, items: [{ product_id: prod.id, cantidad: 1 }], condicion: 'CUENTA_CORRIENTE', pagos: [] });
+  assert.equal(sale.s, 201, JSON.stringify(sale.j));
+  const pdf = async (path, who) => {
+    const r = await fetch(B + path, { headers: who ? { Authorization: `Bearer ${tk[who]}` } : {} });
+    const buf = Buffer.from(await r.arrayBuffer());
+    return { s: r.status, type: r.headers.get('content-type'), buf, txt: buf.toString('latin1') };
+  };
+  const v = await pdf(`/receipts/venta/${sale.j.id}/pdf`, 'pv1');
+  assert.equal(v.s, 200); assert.equal(v.type, 'application/pdf'); assert.equal(v.txt.slice(0, 4), '%PDF');
+  assert.ok(/\/MediaBox \[0 0 595\.2\d* 841\.8\d*\]/.test(v.txt), 'A4 vertical');
+  assert.equal((await pdf(`/receipts/venta/${sale.j.id}/pdf`, 'pv2')).s, 404, 'otro PV no lo ve');
+  assert.equal((await pdf(`/receipts/venta/${sale.j.id}/pdf`, 'admSur')).s, 404, 'otro complejo');
+  assert.equal((await pdf(`/receipts/venta/${sale.j.id}/pdf`, 'adm')).s, 200, 'administración sí');
+  assert.equal((await pdf(`/receipts/otro/${sale.j.id}/pdf`, 'pv1')).s, 404);
+  assert.equal((await pdf(`/receipts/venta/${sale.j.id}/pdf`)).s, 401, 'sin sesión no');
+  // Cobranza with notes → receipt R-xxxxxxxx
+  const pay = await call('POST', `/customers/${customer.id}/payments`, 'pv1', { register_id: reg.id, metodo: 'TRANSFERENCIA', monto: 1, observaciones: 'Pago parcial de prueba' });
+  assert.equal(pay.s, 201, JSON.stringify(pay.j));
+  assert.match(pay.j.recibo, /^R-\d{8}$/);
+  assert.equal((await one('SELECT observaciones FROM payments WHERE id = ?', [pay.j.payment_id])).observaciones, 'Pago parcial de prueba');
+  assert.equal((await call('POST', `/customers/${customer.id}/payments`, 'pv1', { register_id: reg.id, metodo: 'EFECTIVO', monto: 1, observaciones: 'x'.repeat(256) })).s, 400);
+  const rc = await pdf(`/receipts/pago/${pay.j.payment_id}/pdf`, 'pv1');
+  assert.equal(rc.s, 200); assert.equal(rc.txt.slice(0, 4), '%PDF');
+  const salePay = await one("SELECT id FROM payments WHERE concepto = 'VENTA' AND complex_id = 1 LIMIT 1");
+  if (salePay) assert.equal((await pdf(`/receipts/pago/${salePay.id}/pdf`, 'adm')).s, 404, 'un pago de venta no es un recibo de cobranza');
+  // Share: number for wa.me, message, signed public link (audited)
+  const sh = await call('GET', `/receipts/pago/${pay.j.payment_id}/share`, 'pv1');
+  assert.equal(sh.s, 200, JSON.stringify(sh.j));
+  assert.equal(sh.j.telefono, '541155550001', 'teléfono del cliente con código de país');
+  assert.ok(sh.j.mensaje.includes(pay.j.recibo) && sh.j.mensaje.includes('{url}'));
+  assert.ok(await one("SELECT id FROM audit_log WHERE accion = 'COMPROBANTE_COMPARTIDO' AND entidad_id = ?", [pay.j.payment_id]));
+  const token = sh.j.path.split('/').pop();
+  const pub = await pdf(`/public/receipts/${token}`);
+  assert.equal(pub.s, 200, 'el cliente lo abre sin cuenta'); assert.equal(pub.txt.slice(0, 4), '%PDF');
+  const [payload, sig] = token.split('.');
+  const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url')), i: sale.j.id, t: 'venta' })).toString('base64url');
+  assert.equal((await pdf(`/public/receipts/${forged}.${sig}`)).s, 404, 'no se puede alterar el enlace');
+  assert.equal((await pdf('/public/receipts/basura')).s, 404);
+  const { signReceiptLink } = await import('../src/services/receipts.js');
+  const expired = signReceiptLink({ tipo: 'pago', id: pay.j.payment_id, complexId: 1 }, -1).token;
+  assert.equal((await pdf(`/public/receipts/${expired}`)).s, 410, 'enlace vencido');
+  const acc = (await call('GET', `/customers/${customer.id}/account`, 'pv1')).j;
+  assert.ok(acc.movimientos.some((m) => m.payment_id === pay.j.payment_id), 'la cuenta corriente enlaza el recibo');
 });

@@ -11,11 +11,12 @@ import { fmtDate, fmtDateTime, fmtMoney, fmtNum } from '../utils/format';
  *  - pedido/:id/remito         Remito de expedición
  *  - transferencia/:id/preparacion  Orden de preparación (plan FIFO/FEFO sugerido)
  *  - transferencia/:id/remito  Remito de transferencia (lo despachado, por lote)
+ *  - caja/:id/cierre           Cierre de caja (saldo inicial, ventas efectivo, ingresos, gastos, retiros, esperado, contado, diferencia)
  */
 const TITLES = {
   'pedido:picking': 'Lista de picking', 'pedido:remito': 'Remito',
   'transferencia:preparacion': 'Orden de preparación', 'transferencia:remito': 'Remito de transferencia',
-  'venta:ticket': 'Comprobante de venta',
+  'venta:ticket': 'Comprobante de venta', 'caja:cierre': 'Cierre de caja',
 };
 
 export default function PrintDocument() {
@@ -23,10 +24,11 @@ export default function PrintDocument() {
   const { activeComplex } = useAuth();
   const isOrder = tipo === 'pedido';
   const isSale = tipo === 'venta';
-  const main = useApi(isOrder ? `/orders/${id}` : isSale ? `/sales/${id}` : `/transfers/${id}`);
-  const plan = useApi(`/transfers/${id}/picking-plan`, { skip: isOrder || isSale || doc !== 'preparacion' });
+  const isCash = tipo === 'caja';
+  const main = useApi(isOrder ? `/orders/${id}` : isSale ? `/sales/${id}` : isCash ? `/cash-sessions/${id}/closing` : `/transfers/${id}`);
+  const plan = useApi(`/transfers/${id}/picking-plan`, { skip: isOrder || isSale || isCash || doc !== 'preparacion' });
   const title = TITLES[`${tipo}:${doc}`];
-  const ready = main.data && (isOrder || isSale || doc !== 'preparacion' || plan.data);
+  const ready = main.data && (isOrder || isSale || isCash || doc !== 'preparacion' || plan.data);
 
   useEffect(() => {
     document.title = `${title} ${main.data?.numero || `#${id}`}`;
@@ -38,6 +40,7 @@ export default function PrintDocument() {
   if (!ready) return <Loading />;
   const d = main.data;
   if (isSale) return <SaleTicket s={d} complejo={activeComplex?.nombre} />;
+  if (isCash) return <CashClosingDoc s={d} complejo={activeComplex?.nombre} />;
 
   return (
     <div className="print-doc min-h-dvh bg-white text-[13px] text-slate-900">
@@ -213,6 +216,60 @@ function SaleTicket({ s, complejo }) {
         <p className="mt-1">Condición: {s.condicion.replace('_', ' ').toLowerCase()}</p>
         {s.pagos.map((p) => <p key={p.id} className="flex justify-between"><span>{p.concepto === 'DEVOLUCION' ? 'Devolución' : 'Pago'} {p.metodo.toLowerCase()}</span><span>{fmtMoney(p.monto)}</span></p>)}
         <p className="mt-3 text-center">Gracias por su compra</p>
+      </div>
+    </div>
+  );
+}
+
+const CLOSING_LABEL = { CUADRADO: 'Cierre cuadrado', SOBRANTE: 'Sobrante de caja', FALTANTE: 'Faltante de caja' };
+
+/** Cierre de caja imprimible (A4/ticket). Cifras del servidor: services/cashSession.js (misma fórmula que pantalla y reportes). */
+function CashClosingDoc({ s, complejo }) {
+  const rows = [
+    ['Saldo inicial', s.monto_inicial, '+'], ['Ventas en efectivo', s.cobrado_efectivo, '+'], ['Ingresos de caja', s.ingresos_total, '+'],
+    ['Gastos', s.gastos_total, '−'], ['Retiros', s.retiros_total, '−'],
+  ];
+  const cerrada = s.efectivo_declarado !== null && s.efectivo_declarado !== undefined;
+  return (
+    <div className="print-doc min-h-dvh bg-white text-[13px] text-slate-900">
+      <div className="mx-auto max-w-[150mm] p-8 print:p-0">
+        <div className="mb-6 flex items-center justify-between print:hidden">
+          <button className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white" onClick={() => window.print()}>Imprimir / Guardar PDF</button>
+          <button className="text-sm text-slate-500 underline" onClick={() => window.close()}>Cerrar</button>
+        </div>
+        <header className="border-b-2 border-slate-900 pb-3">
+          <p className="text-xs uppercase tracking-widest text-slate-500">{complejo || 'NodoLogístico'} · {s.pos_codigo} · {s.punto_venta}</p>
+          <h1 className="text-2xl font-bold">Cierre de caja · {s.caja} #{s.id}</h1>
+          <p className="mt-1 text-xs text-slate-600">Apertura {fmtDateTime(s.abierta_at)} por {s.abierta_por}{s.cerrada_at ? ` · Cierre ${fmtDateTime(s.cerrada_at)} por ${s.cerrada_por}` : ' · Caja abierta'}</p>
+        </header>
+        <table className="mt-4 w-full border-collapse">
+          <tbody>
+            {rows.map(([k, v, sign]) => (
+              <tr key={k} className="border-b border-slate-200"><td className="py-1.5">{sign} {k}</td><td className="py-1.5 text-right tabular-nums">{fmtMoney(v)}</td></tr>
+            ))}
+            <tr className="border-b-2 border-slate-900 font-bold"><td className="py-2">= Saldo esperado</td><td className="py-2 text-right tabular-nums">{fmtMoney(s.efectivo_esperado)}</td></tr>
+            <tr className="border-b border-slate-200"><td className="py-1.5">Saldo contado</td><td className="py-1.5 text-right tabular-nums">{cerrada ? fmtMoney(s.efectivo_declarado) : '—'}</td></tr>
+            <tr className="font-bold"><td className="py-2">Diferencia {s.estado_cierre ? `· ${CLOSING_LABEL[s.estado_cierre]}` : ''}</td>
+              <td className="py-2 text-right tabular-nums">{cerrada ? `${s.diferencia > 0 ? '+' : ''}${fmtMoney(s.diferencia)}` : '—'}</td></tr>
+          </tbody>
+        </table>
+        <p className="mt-3 text-xs text-slate-500">Ventas: {fmtNum(s.ventas_cantidad)} · {fmtMoney(s.ventas_total)} (todos los medios) · cobrado en otros medios {fmtMoney(s.cobrado_otros)}</p>
+        {s.movimientos?.length > 0 && (
+          <>
+            <h2 className="mt-5 text-sm font-semibold">Ingresos y retiros</h2>
+            <table className="mt-1 w-full border-collapse text-xs">
+              <tbody>
+                {s.movimientos.map((m) => (
+                  <tr key={m.id} className="border-b border-slate-200"><td className="py-1">{fmtDateTime(m.created_at)}</td><td className="py-1">{m.tipo === 'INGRESO' ? 'Ingreso' : 'Retiro'} · {m.motivo}</td>
+                    <td className="py-1">{m.usuario}</td><td className="py-1 text-right tabular-nums">{m.tipo === 'INGRESO' ? '+' : '−'} {fmtMoney(m.monto)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+        <div className="mt-12 grid grid-cols-2 gap-8 text-center text-xs text-slate-500">
+          <p className="border-t border-slate-400 pt-1">Firma cajero</p><p className="border-t border-slate-400 pt-1">Firma responsable</p>
+        </div>
       </div>
     </div>
   );

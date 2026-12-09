@@ -2,6 +2,7 @@ import { pool, withTransaction } from '../config/db.js';
 import { emitEvent } from '../services/events.js';
 import { deleteImageFiles } from '../services/media.js';
 import { createExpense, deleteExpense, listOpen, updateExpense } from '../services/cashExpenses.js';
+import { createMovement, listMovements } from '../services/cashMovements.js';
 
 /**
  * Caja → Gastos (PV). Expenses of the OPEN session of a register: list, create, edit, delete.
@@ -32,4 +33,15 @@ export async function remove(req, res) {
   if (out.cleanup) await deleteImageFiles(req.complexId, out.cleanup);
   notify(req);
   res.json({ ok: true });
+}
+
+// ---- Caja → Ingresos / retiros de efectivo (services/cashMovements.js)
+export async function listMovs(req, res) {
+  res.json(await listMovements(pool, req, Number(req.params.id)));
+}
+
+export async function createMov(req, res) {
+  const out = await withTransaction((conn) => createMovement(conn, req, Number(req.params.id), req.body || {}));
+  notify(req, Number(req.params.id));
+  res.status(201).json(out);
 }

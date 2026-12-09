@@ -1,0 +1,3150 @@
+[
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/gastos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/ventas",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/clientes-pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/catalogo",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/transferencias",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/reposicion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/puntos-venta",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/control-operativo",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/recepcion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/racks",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/logistica",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/reabastecimiento",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/importar-articulos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/precios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/proveedores",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/usuarios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/roles",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/configuracion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 320,
+  "path": "/app/autorizaciones",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/gastos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/ventas",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/clientes-pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/catalogo",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/transferencias",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/reposicion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/puntos-venta",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/control-operativo",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/recepcion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/racks",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/logistica",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/reabastecimiento",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/importar-articulos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/precios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/proveedores",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/usuarios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/roles",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/configuracion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 360,
+  "path": "/app/autorizaciones",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/gastos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/ventas",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/clientes-pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/catalogo",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/transferencias",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/reposicion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/puntos-venta",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/control-operativo",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/recepcion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/racks",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/logistica",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/reabastecimiento",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/importar-articulos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/precios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/proveedores",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/usuarios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/roles",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/configuracion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 375,
+  "path": "/app/autorizaciones",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/gastos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/ventas",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/clientes-pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/catalogo",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/transferencias",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/reposicion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/puntos-venta",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/control-operativo",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/recepcion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/racks",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/logistica",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/reabastecimiento",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/importar-articulos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/precios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/proveedores",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/usuarios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/roles",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/configuracion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 390,
+  "path": "/app/autorizaciones",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/gastos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/ventas",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/clientes-pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/catalogo",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/transferencias",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/reposicion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/puntos-venta",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/control-operativo",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/recepcion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/racks",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/logistica",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/reabastecimiento",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/importar-articulos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/precios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/proveedores",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/usuarios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/roles",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/configuracion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 414,
+  "path": "/app/autorizaciones",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/gastos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/ventas",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 807/718"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/clientes-pos",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 873/718"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/catalogo",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/transferencias",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 728/718"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/reposicion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/puntos-venta",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/control-operativo",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap.hidden.md:block 1153/718"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/stock",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 885/718"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/recepcion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 896/718"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/racks",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/logistica",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/reabastecimiento",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/productos",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap.hidden.md:block 971/718"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/importar-articulos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/precios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/proveedores",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 1041/718"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/usuarios",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap.hidden.md:block 959/718"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/roles",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/configuracion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 768,
+  "path": "/app/autorizaciones",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/gastos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/ventas",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 807/671"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/clientes-pos",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 873/686"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/catalogo",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/transferencias",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 728/686"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/reposicion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/puntos-venta",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/control-operativo",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap.hidden.md:block 1153/671"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/stock",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 885/671"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/recepcion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 896/671"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/racks",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/logistica",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/reabastecimiento",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/productos",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap.hidden.md:block 971/671"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/importar-articulos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/precios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/proveedores",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 1041/686"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/usuarios",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap.hidden.md:block 959/671"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/roles",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/configuracion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1024,
+  "path": "/app/autorizaciones",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 640/302"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/gastos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/ventas",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/clientes-pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/catalogo",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/transferencias",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/reposicion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/puntos-venta",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/control-operativo",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap.hidden.md:block 1153/1087"
+  ]
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/recepcion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/racks",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/logistica",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/reabastecimiento",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/importar-articulos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/precios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/proveedores",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/usuarios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/roles",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/configuracion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "admin",
+  "w": 1440,
+  "path": "/app/autorizaciones",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 320,
+  "path": "/picking",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 320,
+  "path": "/picking/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 320,
+  "path": "/picking/transferencias",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 320,
+  "path": "/picking/reposicion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 320,
+  "path": "/picking/puntos-venta",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 320,
+  "path": "/picking/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 320,
+  "path": "/picking/recepcion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 320,
+  "path": "/picking/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 320,
+  "path": "/picking/racks",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 320,
+  "path": "/picking/logistica",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 320,
+  "path": "/picking/reabastecimiento",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 320,
+  "path": "/picking/productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 320,
+  "path": "/picking/precios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 320,
+  "path": "/picking/proveedores",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 360,
+  "path": "/picking",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 360,
+  "path": "/picking/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 360,
+  "path": "/picking/transferencias",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 360,
+  "path": "/picking/reposicion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 360,
+  "path": "/picking/puntos-venta",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 360,
+  "path": "/picking/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 360,
+  "path": "/picking/recepcion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 360,
+  "path": "/picking/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 360,
+  "path": "/picking/racks",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 360,
+  "path": "/picking/logistica",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 360,
+  "path": "/picking/reabastecimiento",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 360,
+  "path": "/picking/productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 360,
+  "path": "/picking/precios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 360,
+  "path": "/picking/proveedores",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 375,
+  "path": "/picking",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 375,
+  "path": "/picking/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 375,
+  "path": "/picking/transferencias",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 375,
+  "path": "/picking/reposicion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 375,
+  "path": "/picking/puntos-venta",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 375,
+  "path": "/picking/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 375,
+  "path": "/picking/recepcion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 375,
+  "path": "/picking/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 375,
+  "path": "/picking/racks",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 375,
+  "path": "/picking/logistica",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 375,
+  "path": "/picking/reabastecimiento",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 375,
+  "path": "/picking/productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 375,
+  "path": "/picking/precios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 375,
+  "path": "/picking/proveedores",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 390,
+  "path": "/picking",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 390,
+  "path": "/picking/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 390,
+  "path": "/picking/transferencias",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 390,
+  "path": "/picking/reposicion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 390,
+  "path": "/picking/puntos-venta",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 390,
+  "path": "/picking/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 390,
+  "path": "/picking/recepcion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 390,
+  "path": "/picking/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 390,
+  "path": "/picking/racks",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 390,
+  "path": "/picking/logistica",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 390,
+  "path": "/picking/reabastecimiento",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 390,
+  "path": "/picking/productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 390,
+  "path": "/picking/precios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 390,
+  "path": "/picking/proveedores",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 414,
+  "path": "/picking",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 414,
+  "path": "/picking/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 414,
+  "path": "/picking/transferencias",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 414,
+  "path": "/picking/reposicion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 414,
+  "path": "/picking/puntos-venta",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 414,
+  "path": "/picking/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 414,
+  "path": "/picking/recepcion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 414,
+  "path": "/picking/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 414,
+  "path": "/picking/racks",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 414,
+  "path": "/picking/logistica",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 414,
+  "path": "/picking/reabastecimiento",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 414,
+  "path": "/picking/productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 414,
+  "path": "/picking/precios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 414,
+  "path": "/picking/proveedores",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 768,
+  "path": "/picking",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 768,
+  "path": "/picking/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 768,
+  "path": "/picking/transferencias",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 728/718"
+  ]
+ },
+ {
+  "who": "deposito",
+  "w": 768,
+  "path": "/picking/reposicion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 768,
+  "path": "/picking/puntos-venta",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 768,
+  "path": "/picking/stock",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 885/718"
+  ]
+ },
+ {
+  "who": "deposito",
+  "w": 768,
+  "path": "/picking/recepcion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 768,
+  "path": "/picking/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 896/718"
+  ]
+ },
+ {
+  "who": "deposito",
+  "w": 768,
+  "path": "/picking/racks",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 768,
+  "path": "/picking/logistica",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 768,
+  "path": "/picking/reabastecimiento",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 768,
+  "path": "/picking/productos",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap.hidden.md:block 971/718"
+  ]
+ },
+ {
+  "who": "deposito",
+  "w": 768,
+  "path": "/picking/precios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 768,
+  "path": "/picking/proveedores",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 1041/718"
+  ]
+ },
+ {
+  "who": "deposito",
+  "w": 1024,
+  "path": "/picking",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1024,
+  "path": "/picking/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1024,
+  "path": "/picking/transferencias",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 728/686"
+  ]
+ },
+ {
+  "who": "deposito",
+  "w": 1024,
+  "path": "/picking/reposicion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1024,
+  "path": "/picking/puntos-venta",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1024,
+  "path": "/picking/stock",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 885/671"
+  ]
+ },
+ {
+  "who": "deposito",
+  "w": 1024,
+  "path": "/picking/recepcion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1024,
+  "path": "/picking/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 896/671"
+  ]
+ },
+ {
+  "who": "deposito",
+  "w": 1024,
+  "path": "/picking/racks",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1024,
+  "path": "/picking/logistica",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1024,
+  "path": "/picking/reabastecimiento",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1024,
+  "path": "/picking/productos",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap.hidden.md:block 971/671"
+  ]
+ },
+ {
+  "who": "deposito",
+  "w": 1024,
+  "path": "/picking/precios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1024,
+  "path": "/picking/proveedores",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 1041/686"
+  ]
+ },
+ {
+  "who": "deposito",
+  "w": 1440,
+  "path": "/picking",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1440,
+  "path": "/picking/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1440,
+  "path": "/picking/transferencias",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1440,
+  "path": "/picking/reposicion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1440,
+  "path": "/picking/puntos-venta",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1440,
+  "path": "/picking/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1440,
+  "path": "/picking/recepcion",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1440,
+  "path": "/picking/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1440,
+  "path": "/picking/racks",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1440,
+  "path": "/picking/logistica",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1440,
+  "path": "/picking/reabastecimiento",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1440,
+  "path": "/picking/productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1440,
+  "path": "/picking/precios",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "deposito",
+  "w": 1440,
+  "path": "/picking/proveedores",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 320,
+  "path": "/pv",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 320,
+  "path": "/pv/pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 320,
+  "path": "/pv/gastos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 320,
+  "path": "/pv/ventas",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 320,
+  "path": "/pv/clientes",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 320,
+  "path": "/pv/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 320,
+  "path": "/pv/nuestros-productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 320,
+  "path": "/pv/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 320,
+  "path": "/pv/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 360,
+  "path": "/pv",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 360,
+  "path": "/pv/pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 360,
+  "path": "/pv/gastos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 360,
+  "path": "/pv/ventas",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 360,
+  "path": "/pv/clientes",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 360,
+  "path": "/pv/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 360,
+  "path": "/pv/nuestros-productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 360,
+  "path": "/pv/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 360,
+  "path": "/pv/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 375,
+  "path": "/pv",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 375,
+  "path": "/pv/pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 375,
+  "path": "/pv/gastos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 375,
+  "path": "/pv/ventas",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 375,
+  "path": "/pv/clientes",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 375,
+  "path": "/pv/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 375,
+  "path": "/pv/nuestros-productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 375,
+  "path": "/pv/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 375,
+  "path": "/pv/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 390,
+  "path": "/pv",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 390,
+  "path": "/pv/pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 390,
+  "path": "/pv/gastos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 390,
+  "path": "/pv/ventas",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 390,
+  "path": "/pv/clientes",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 390,
+  "path": "/pv/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 390,
+  "path": "/pv/nuestros-productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 390,
+  "path": "/pv/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 390,
+  "path": "/pv/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 414,
+  "path": "/pv",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 414,
+  "path": "/pv/pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 414,
+  "path": "/pv/gastos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 414,
+  "path": "/pv/ventas",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 414,
+  "path": "/pv/clientes",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 414,
+  "path": "/pv/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 414,
+  "path": "/pv/nuestros-productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 414,
+  "path": "/pv/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 414,
+  "path": "/pv/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 768,
+  "path": "/pv",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 768,
+  "path": "/pv/pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 768,
+  "path": "/pv/gastos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 768,
+  "path": "/pv/ventas",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 807/718"
+  ]
+ },
+ {
+  "who": "pv",
+  "w": 768,
+  "path": "/pv/clientes",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 873/718"
+  ]
+ },
+ {
+  "who": "pv",
+  "w": 768,
+  "path": "/pv/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 768,
+  "path": "/pv/nuestros-productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 768,
+  "path": "/pv/stock",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 726/718"
+  ]
+ },
+ {
+  "who": "pv",
+  "w": 768,
+  "path": "/pv/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 826/718"
+  ]
+ },
+ {
+  "who": "pv",
+  "w": 1024,
+  "path": "/pv",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 1024,
+  "path": "/pv/pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 1024,
+  "path": "/pv/gastos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 1024,
+  "path": "/pv/ventas",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 807/671"
+  ]
+ },
+ {
+  "who": "pv",
+  "w": 1024,
+  "path": "/pv/clientes",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 873/686"
+  ]
+ },
+ {
+  "who": "pv",
+  "w": 1024,
+  "path": "/pv/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 1024,
+  "path": "/pv/nuestros-productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 1024,
+  "path": "/pv/stock",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 726/671"
+  ]
+ },
+ {
+  "who": "pv",
+  "w": 1024,
+  "path": "/pv/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": [
+   "div.table-wrap 826/671"
+  ]
+ },
+ {
+  "who": "pv",
+  "w": 1440,
+  "path": "/pv",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 1440,
+  "path": "/pv/pos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 1440,
+  "path": "/pv/gastos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 1440,
+  "path": "/pv/ventas",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 1440,
+  "path": "/pv/clientes",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 1440,
+  "path": "/pv/pedidos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 1440,
+  "path": "/pv/nuestros-productos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 1440,
+  "path": "/pv/stock",
+  "page": 0,
+  "out": [],
+  "inner": []
+ },
+ {
+  "who": "pv",
+  "w": 1440,
+  "path": "/pv/movimientos",
+  "page": 0,
+  "out": [],
+  "inner": []
+ }
+]

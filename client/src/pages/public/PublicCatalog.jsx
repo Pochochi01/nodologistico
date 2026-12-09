@@ -157,7 +157,7 @@ function CartModal({ slug, catalogo: c, items, total, isClient, setQty, onClose,
           <ul className="space-y-2">
             {items.map(({ p, cantidad }) => (
               <li key={p.id} className="flex items-center gap-3">
-                {p.imagen && <img src={p.imagen.thumb} alt="" className="h-12 w-12 shrink-0 rounded-lg bg-white object-contain" />}
+                {p.imagen && <img src={p.imagen.thumb} alt="" className="h-12 w-12 shrink-0 rounded-lg bg-white object-cover object-center" />}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm text-white">{p.nombre}</p>
                   {p.precio !== null && <p className="num text-xs text-slate-500">{fmtMoney(p.precio)} c/u</p>}

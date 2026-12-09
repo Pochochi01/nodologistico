@@ -4,6 +4,7 @@ import { HttpError, requireFields } from '../utils/http.js';
 import { assertOwned } from '../utils/tenant.js';
 import { audit, auditChange } from '../services/audit.js';
 import { SCOPE_AMBITOS, defaultRoleId } from '../services/rbac.js';
+import { applySearch } from '../utils/search.js';
 
 /**
  * Users of the active complex.
@@ -304,7 +305,7 @@ export async function resetPassword(req, res) {
 
 /** Readable name of the operational records that reference a user (any table with a FK to users is checked). */
 const DEP_LABELS = {
-  sales: 'Ventas', payments: 'Cobros y pagos', cash_sessions: 'Cajas (aperturas / cierres)', cash_expenses: 'Gastos de caja',
+  sales: 'Ventas', payments: 'Cobros y pagos', cash_sessions: 'Cajas (aperturas / cierres)', cash_expenses: 'Gastos de caja', cash_movements: 'Ingresos y retiros de caja',
   customer_ledger: 'Movimientos de cuenta corriente', customers: 'Clientes dados de alta', orders: 'Pedidos',
   transfers: 'Transferencias', stock_movements: 'Movimientos de stock', receptions: 'Recepciones', product_returns: 'Reingresos',
   product_imports: 'Importaciones de artículos', pos_controls: 'Revisiones de control operativo',
@@ -365,4 +366,26 @@ export async function remove(req, res) {
     await conn.query('DELETE FROM users WHERE id = ?', [u.id]); // client_accounts: ON DELETE CASCADE
   });
   res.json({ ok: true });
+}
+
+/**
+ * Active wholesale customers (CLIENTE users) for the "Cargar pedido" selector: GET /clients/lookup?q=&limit=
+ * Smart search (tokens in any order, accents ignored) over first name, surname, company name, tax id (CUIT/document),
+ * phone and email. Without text it returns the first page alphabetically, so the selector lists customers at once.
+ * Only what the selector shows (never password hashes, roles or permissions). Index: ix_users_complex_rol (migration 024).
+ */
+export async function clientLookup(req, res) {
+  const limit = Math.min(100, Math.max(1, Math.floor(Number(req.query.limit)) || 30));
+  const where = ["u.complex_id = ?", "u.rol = 'CLIENTE'", 'u.activo = 1'];
+  const params = [req.complexId];
+  const s = applySearch(where, params, String(req.query.q || '').slice(0, 200),
+    ['u.nombre', 'u.apellido', 'ca.razon_social', 'ca.cuit', 'u.telefono', 'u.email']);
+  const rows = await query(
+    `SELECT u.id, u.nombre, u.apellido, u.email, u.telefono, ca.razon_social, ca.cuit, ca.direccion_entrega AS direccion,
+            ca.sales_channel_id, sc.nombre AS canal_nombre
+       FROM users u JOIN client_accounts ca ON ca.user_id = u.id
+       JOIN sales_channels sc ON sc.id = ca.sales_channel_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY ${s.orderBy}ca.razon_social, u.id LIMIT ${limit + 1}`, [...params, ...s.orderParams]);
+  res.json({ items: rows.slice(0, limit), mas: rows.length > limit });
 }

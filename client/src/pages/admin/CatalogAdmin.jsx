@@ -137,7 +137,7 @@ function Products() {
           return (
             <li key={p.id}>
               <button className="card flex w-full items-center gap-4 p-3 text-left transition-colors duration-150 hover:bg-ink-850" onClick={() => setEditing(p)}>
-                {main ? <img src={main.thumb} alt="" className="h-20 w-20 shrink-0 rounded-xl bg-white object-contain" /> : <div className="grid h-20 w-20 shrink-0 place-items-center rounded-xl bg-white/5 text-xs text-slate-500">Sin imagen</div>}
+                {main ? <img src={main.thumb} alt="" className="h-20 w-20 shrink-0 rounded-xl bg-white object-cover object-center" /> : <div className="grid h-20 w-20 shrink-0 place-items-center rounded-xl bg-white/5 text-xs text-slate-500">Sin imagen</div>}
                 <span className="min-w-0">
                   <span className="block truncate font-medium text-white">{p.nombre_producto}</span>
                   <span className="block truncate text-xs text-slate-500">{cats.data?.find((c) => c.id === p.category_id)?.nombre || 'Sin categoría'} · {p.imagenes.length} imagen(es)</span>
@@ -181,7 +181,7 @@ function ProductCatalogModal({ product, categories, onClose, onChanged }) {
           <ul className="grid grid-cols-3 gap-2">
             {(data ? p.imagenes : product.imagenes).map((i) => (
               <li key={i.id} className={`relative overflow-hidden rounded-xl border-2 ${i.es_principal ? 'border-brand-400' : 'border-transparent'}`}>
-                <img src={i.thumb} alt="" className="aspect-square w-full bg-white object-contain" />
+                <img src={i.thumb} alt="" className="aspect-square w-full bg-white object-cover object-center" />
                 <div className="absolute inset-x-0 bottom-0 flex justify-between bg-ink-950/75 p-1">
                   {!i.es_principal ? <button className="rounded px-1.5 text-[11px] text-brand-300 hover:bg-white/10" onClick={() => act(() => api.patch(`/catalog-admin/images/${i.id}/main`))}>Principal</button> : <span className="px-1.5 text-[11px] text-brand-300">Principal</span>}
                   <button className="rounded px-1.5 text-[11px] text-rose-300 hover:bg-white/10" onClick={() => act(() => api.delete(`/catalog-admin/images/${i.id}`))} aria-label="Quitar imagen">Quitar</button>

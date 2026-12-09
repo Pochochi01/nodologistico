@@ -3,6 +3,7 @@ import { api } from '../../services/api';
 import { useApi, useLiveEvents } from '../../hooks/useApi';
 import { useSmartSearch } from '../../hooks/useSmartSearch';
 import { useAuth } from '../../context/AuthContext';
+import ReceiptActions from '../../components/ReceiptActions';
 import { Badge, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Spinner, useToast } from '../../components/ui';
 import { fmtDateTime, fmtMoney, fmtNum } from '../../utils/format';
 
@@ -129,7 +130,8 @@ export function SaleDetail({ id, onClose, onChanged }) {
           )}
 
           <div className="flex flex-wrap gap-2">
-            <a className="btn-ghost" href={`/imprimir/venta/${s.id}/ticket`} target="_blank" rel="noreferrer">Imprimir comprobante</a>
+            <ReceiptActions tipo="venta" id={s.id} className="contents" />
+            <a className="btn-ghost" href={`/imprimir/venta/${s.id}/ticket`} target="_blank" rel="noreferrer">Ticket 80 mm</a>
             {s.anulable && !voiding && (can('ventas.crear') || isAdmin) && <button className="btn-danger" onClick={() => setVoiding(true)}>Anular…</button>}
             {s.anulacion_bloqueada && (can('ventas.crear') || isAdmin) && (
               <button type="button" className="btn-danger cursor-not-allowed opacity-40" disabled aria-disabled="true"

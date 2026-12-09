@@ -181,5 +181,7 @@ export async function depotAvailability(req, res) {
   const depotCatalog = req.query.origen === 'deposito';
   const onlyAssigned = !depotCatalog && (Boolean(scopedPosId(req.user)) || req.query.asignados === '1');
   const productIds = req.query.product_id ? [Number(req.query.product_id)] : null;
-  res.json(await computeAvailability(pool, { complexId: req.complexId, posId: id, onlyAssigned, onlyInStock: depotCatalog, productIds }));
+  // incluir_sin_stock=1: order forms also list products without depot stock (badge "Sin stock", not orderable: max 0)
+  const onlyInStock = depotCatalog && req.query.incluir_sin_stock !== '1';
+  res.json(await computeAvailability(pool, { complexId: req.complexId, posId: id, onlyAssigned, onlyInStock, productIds }));
 }

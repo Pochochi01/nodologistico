@@ -9,7 +9,7 @@ import { useSmartSearch } from '../hooks/useSmartSearch';
  * Buscador de clientes por DNI, nombre, teléfono o email (con saldo de cuenta corriente).
  * onSelect(cliente | null). Reutilizado en el POS y en Clientes.
  */
-export default function CustomerPicker({ value, onSelect, autoFocus }) {
+export default function CustomerPicker({ value, onSelect, autoFocus, onlyActive = false }) {
   const search = useSmartSearch({ delay: 200 });
   const { query } = search;
   const [results, setResults] = useState([]);
@@ -20,12 +20,12 @@ export default function CustomerPicker({ value, onSelect, autoFocus }) {
     if (!query) { setResults([]); setLoading(false); return undefined; }
     const c = new AbortController();
     setLoading(true);
-    api.get('/customers', { params: { q: query, tipo: 'REGISTRADO' }, signal: c.signal })
+    api.get('/customers', { params: { q: query, tipo: 'REGISTRADO', activo: onlyActive ? '1' : undefined }, signal: c.signal })
       .then((r) => setResults(r.data))
       .catch((e) => { if (!e.canceled) setResults([]); })
       .finally(() => { if (!c.signal.aborted) setLoading(false); });
     return () => c.abort();
-  }, [query]);
+  }, [query, onlyActive]);
 
   if (value) {
     return (

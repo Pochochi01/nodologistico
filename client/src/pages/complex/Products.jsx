@@ -11,7 +11,7 @@ import { optimizeImage } from '../../utils/imageOptimize';
 const IVAS = [0, 2.5, 5, 10.5, 21, 27];
 const PAGE_SIZE = 50;
 const NO_RESULTS = 'No se encontraron productos con los filtros seleccionados.';
-const URL_KEYS = { q: 'q', articulo: 'product_id', proveedor: 'provider_id', categoria: 'category_id', estado: 'estado' };
+const URL_KEYS = { q: 'q', articulo: 'product_id', proveedor: 'provider_id', categoria: 'category_id', estado: 'estado', stock: 'stock' };
 
 /**
  * Productos — product master with DEPENDENT filters resolved on the server (services/productSearch.js):
@@ -27,11 +27,11 @@ export default function Products() {
   const search = useSmartSearch({ initial: sp.get('q') || '' });
   const f = {
     articulo: sp.get('articulo') || '', proveedor: sp.get('proveedor') || '', categoria: sp.get('categoria') || '',
-    estado: sp.get('estado') || '', pagina: Math.max(1, Number(sp.get('pagina')) || 1),
+    estado: sp.get('estado') || '', stock: sp.get('stock') || '', pagina: Math.max(1, Number(sp.get('pagina')) || 1),
   };
   // Shared filter params (API names) — the text is the debounced query (useSmartSearch.query)
-  const filterParams = useMemo(() => Object.fromEntries(Object.entries({ q: search.query, articulo: f.articulo, proveedor: f.proveedor, categoria: f.categoria, estado: f.estado })
-    .filter(([, v]) => v).map(([k, v]) => [URL_KEYS[k], v])), [search.query, f.articulo, f.proveedor, f.categoria, f.estado]);
+  const filterParams = useMemo(() => Object.fromEntries(Object.entries({ q: search.query, articulo: f.articulo, proveedor: f.proveedor, categoria: f.categoria, estado: f.estado, stock: f.stock })
+    .filter(([, v]) => v).map(([k, v]) => [URL_KEYS[k], v])), [search.query, f.articulo, f.proveedor, f.categoria, f.estado, f.stock]);
   const { data, loading, error, reload } = useApi('/products/search', { params: { ...filterParams, page: f.pagina, limit: PAGE_SIZE } });
   const opts = useApi('/products/filters', { params: filterParams });
   const [editing, setEditing] = useState(null);
@@ -49,7 +49,7 @@ export default function Products() {
   }, [search.query]);
   useEffect(() => { if (data && data.page !== f.pagina) update({ pagina: data.page }); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const active = Boolean(search.text || f.articulo || f.proveedor || f.categoria || f.estado);
+  const active = Boolean(search.text || f.articulo || f.proveedor || f.categoria || f.estado || f.stock);
   const clear = () => { search.clear(); setSp(new URLSearchParams(), { replace: true }); };
   const o = opts.data;
   const from = data?.total ? (data.page - 1) * data.limit + 1 : 0;
@@ -61,7 +61,7 @@ export default function Products() {
       <PageHeader title="Productos" subtitle="Catálogo maestro del complejo: datos, imágenes, costo, IVA, utilidad y precio de venta."
         actions={<button className="btn-primary" onClick={() => setEditing({})}><Icon name="plus" />Nuevo producto</button>} />
 
-      <div className="card mb-4 grid gap-3 p-3 sm:p-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_200px_200px_130px_auto] xl:items-end">
+      <div className="card mb-4 grid gap-3 p-3 sm:p-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_180px_180px_110px_170px_auto] xl:items-end">
         <ArticlePicker className="md:col-span-2 xl:col-span-1" search={search} filterParams={filterParams} selected={o?.articulo}
           articuloId={f.articulo} onPick={(p) => { search.clear(); update({ articulo: p.id, q: '' }); }} onClearArticle={() => update({ articulo: '' })} />
         <Field label="Proveedor">
@@ -81,6 +81,13 @@ export default function Products() {
         <Field label="Estado">
           <select className="input" value={f.estado} onChange={(e) => update({ estado: e.target.value })} aria-label="Estado">
             <option value="">Todos</option><option value="activo">Activos</option><option value="inactivo">Inactivos</option>
+          </select>
+        </Field>
+        <Field label="Stock">
+          <select className={`input ${opts.loading ? 'opacity-70' : ''}`} value={f.stock} onChange={(e) => update({ stock: e.target.value })} aria-label="Stock">
+            <option value="">Todos</option>
+            <option value="con">Con stock{o?.stock ? n(o.stock.con) : ''}</option>
+            <option value="sin">Sin stock{o?.stock ? n(o.stock.sin) : ''}</option>
           </select>
         </Field>
         <button type="button" className="btn-ghost w-full xl:w-auto" disabled={!active} onClick={clear}><Icon name="x" />Limpiar filtros</button>
@@ -103,7 +110,7 @@ export default function Products() {
                   <p className="line-clamp-2 font-medium leading-snug text-white">{p.nombre_producto}</p>
                   <p className="num truncate text-xs text-slate-500">{p.sku}{p.marca ? ` · ${p.marca}` : ''}</p>
                   <p className="truncate text-xs text-slate-500"><Meta p={p} /></p>
-                  <p className="num mt-0.5 text-sm text-white">{p.precio_venta != null ? fmtMoney(p.precio_venta) : '—'} <span className={`text-xs ${p.stock_total === 0 ? 'text-rose-300' : 'text-slate-400'}`}>· stock {fmtNum(p.stock_total)}</span></p>
+                  <p className="num mt-0.5 text-sm text-white">{p.precio_venta != null ? fmtMoney(p.precio_venta) : '—'} {p.stock_total <= 0 ? <Badge tone="rose">Sin stock</Badge> : <span className="text-xs text-slate-400">· stock {fmtNum(p.stock_total)}</span>}</p>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-2">
                   {!p.activo && <Badge>Inactivo</Badge>}
@@ -125,7 +132,7 @@ export default function Products() {
                     <td className="max-w-[220px] text-xs text-slate-400"><Meta p={p} /></td>
                     <td className="num text-right">{fmtMoney(p.costo_base)}</td>
                     <td className="num text-right text-white">{p.precio_venta != null ? fmtMoney(p.precio_venta) : <span className="text-slate-600">—</span>}</td>
-                    <td className={`num text-right ${p.stock_total === 0 ? 'text-rose-300' : ''}`}>{fmtNum(p.stock_total)}</td>
+                    <td className="num text-right">{p.stock_total <= 0 ? <Badge tone="rose">Sin stock</Badge> : fmtNum(p.stock_total)}</td>
                     <td>{fmtDate(p.proximo_vencimiento)}</td>
                     <td><Badge tone={p.activo ? 'emerald' : 'slate'}>{p.activo ? 'Activo' : 'Inactivo'}</Badge></td>
                     <td className="text-right"><button className="btn-ghost min-h-[36px] px-3 text-xs" onClick={() => setEditing(p)}>Editar</button></td>
@@ -203,7 +210,7 @@ function ArticlePicker({ className, search, filterParams, selected, articuloId, 
 }
 
 const Thumb = ({ src }) => (src
-  ? <img src={src} alt="" loading="lazy" decoding="async" className="h-10 w-10 shrink-0 rounded-lg bg-white object-contain" />
+  ? <img src={src} alt="" loading="lazy" decoding="async" className="h-10 w-10 shrink-0 rounded-lg bg-white object-cover object-center" />
   : <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-white/[0.04] text-slate-600"><Icon name="box" className="h-4 w-4" /></span>);
 
 /** Provider(s) and category, tolerant to missing data (no provider, no category, deleted / inactive ones). */

@@ -9,6 +9,7 @@ import { fmtDateTime, fmtMoney, fmtNum } from '../../utils/format';
 import { smartFilter } from '../../utils/search';
 import { SALE_ESTADOS, SaleDetail } from '../pos/Sales';
 import { ReceiptViewer } from '../pos/CashExpenses';
+import CashBalance from '../../components/CashBalance';
 import { RESULTADOS, RESULTADO_LABEL, SessionBadge, useControlBase } from './controlShared';
 import { AuditTrail, Check, Mini } from './PosControlDetail';
 
@@ -69,11 +70,11 @@ function SessionControlView({ id }) {
           <dl className="space-y-2 text-sm">
             <Row k="Apertura" v={`${fmtDateTime(s.abierta_at)} · ${s.abierta_por}`} />
             <Row k="Cierre" v={cerrada ? `${fmtDateTime(s.cerrada_at)} · ${s.cerrada_por || '—'}` : 'Abierta'} />
-            <Row k="Monto inicial" v={fmtMoney(s.monto_inicial)} />
-            <Row k="Efectivo esperado en caja" v={fmtMoney(s.efectivo_esperado)} />
-            <Row k="Efectivo contado al cierre" v={s.efectivo_declarado === null ? '—' : fmtMoney(s.efectivo_declarado)} />
             <Row k="Revisiones de esta caja" v={fmtNum(s.revisiones)} />
           </dl>
+          <h2 className="mb-3 mt-5 text-sm font-semibold uppercase tracking-wider text-slate-400">Efectivo en caja</h2>
+          <CashBalance session={s} contado={s.efectivo_declarado} />
+          <a className="btn-ghost mt-3 w-full justify-center" href={`/imprimir/caja/${s.id}/cierre`} target="_blank" rel="noreferrer">Imprimir cierre</a>
         </section>
         <section className="card p-4 lg:col-span-2">
           <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-slate-400">Rendición de la caja</h2>
@@ -82,7 +83,7 @@ function SessionControlView({ id }) {
             <Mini k="Cobrado" v={fmtMoney(s.cobrado_total)} hint={`efectivo ${fmtMoney(s.cobrado_efectivo)} · otros ${fmtMoney(s.cobrado_otros)}`} />
             <Mini k="Gastos" v={`− ${fmtMoney(s.gastos_total)}`} hint={`${fmtNum(s.gastos_cantidad)} gasto(s)`} />
             <Mini k="Recaudación esperada" v={fmtMoney(s.recaudacion_esperada)} hint="cobrado − gastos" />
-            <Mini k="Recaudación declarada" v={s.recaudacion_declarada === null ? '—' : fmtMoney(s.recaudacion_declarada)} hint="efectivo contado − inicial + otros medios" />
+            <Mini k="Recaudación declarada" v={s.recaudacion_declarada === null ? '—' : fmtMoney(s.recaudacion_declarada)} hint="contado − inicial − ingresos + retiros + otros medios" />
             <Mini k="Diferencia" v={s.diferencia === null ? '—' : `${s.diferencia > 0 ? '+' : ''}${fmtMoney(s.diferencia)}`} hint={s.diferencia === null ? 'caja abierta' : bad ? (s.diferencia > 0 ? 'sobrante' : 'faltante') : 'sin diferencias'} bad={bad} />
           </div>
           {data.porMetodo.length > 0 && (

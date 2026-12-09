@@ -4,6 +4,7 @@ import { useApi, useLiveEvents } from '../hooks/useApi';
 import { useAuth } from '../context/AuthContext';
 import Icon from './Icon';
 import InventorySelectionGrid, { selectionTotals } from './InventorySelectionGrid';
+import { StockFilter } from './OrderBuilder';
 import OrderCustomerSelector, { EMPTY_CUSTOMER, customerError, toCustomerPayload } from './OrderCustomerSelector';
 import { Badge, ErrorBox, Field, Loading, Modal, Spinner, useToast } from './ui';
 import { DISPONIBILIDAD, fmtDateTime, fmtMoney, fmtNum } from '../utils/format';
@@ -26,7 +27,7 @@ export default function TransferForm({ onClose, onCreated, initial }) {
   const [posId, setPosId] = useState(String(isPv ? user.point_of_sale_id : initial?.point_of_sale_id || ''));
   const source = posId ? (withDepot ? `/points-of-sale/${posId}/depot-availability` : `/points-of-sale/${posId}/stock`) : null;
   // Picker = depot products with available stock (not the PV stock)
-  const stock = useApi(source, { skip: !posId, params: withDepot ? { origen: 'deposito' } : undefined });
+  const stock = useApi(source, { skip: !posId, params: withDepot ? { origen: 'deposito', incluir_sin_stock: '1' } : undefined });
   useLiveEvents(() => { if (withDepot && posId) stock.reload(); }, 'transfer');
   const [lines, setLines] = useState(initial?.items || {});
   const [obs, setObs] = useState('');
@@ -50,6 +51,12 @@ export default function TransferForm({ onClose, onCreated, initial }) {
       badge: <Badge tone={DISPONIBILIDAD[p.indicador].tone}>{DISPONIBILIDAD[p.indicador].label}</Badge>,
     } : { ...p, stock: pv, stock_pv: pv, hint: niveles ? `Niveles${niveles}` : undefined };
   }), [stock.data, withDepot]);
+  // Stock filter (depot catalog): products without stock are listed with the "Sin stock" badge but cannot be ordered
+  // (max 0, validated again by the server). Selected lines always stay in the grid.
+  const [stockFilter, setStockFilter] = useState('');
+  const sinStock = useMemo(() => (withDepot ? products.filter((p) => p.max <= 0).length : 0), [products, withDepot]);
+  const gridProducts = useMemo(() => (!stockFilter ? products
+    : products.filter((p) => lines[p.product_id] || (stockFilter === 'con' ? p.stock > 0 : p.stock <= 0))), [products, stockFilter, lines]);
   const items = useMemo(() => Object.entries(lines).filter(([, q]) => q > 0).map(([id, q]) => ({ product_id: Number(id), cantidad: q })), [lines]);
   const totals = selectionTotals(products, lines);
   const exceeds = withDepot ? products.filter((p) => lines[p.product_id] > p.max) : [];
@@ -113,7 +120,8 @@ export default function TransferForm({ onClose, onCreated, initial }) {
               <button type="button" className="btn-ghost shrink-0" onClick={fillToOptimal}>Completar hasta óptimo</button>
               {withDepot && <button type="button" className="btn-ghost shrink-0" onClick={() => stock.reload()}><Icon name="refresh" />Actualizar</button>}
             </div>
-            <InventorySelectionGrid products={products} value={lines} onChange={setLines} destino={destino}
+            {withDepot && <StockFilter value={stockFilter} onChange={setStockFilter} total={products.length} sin={sinStock} />}
+            <InventorySelectionGrid products={gridProducts} value={lines} onChange={setLines} destino={destino}
               stockLabel={withDepot ? 'Stock depósito' : 'Stock PV'}
               rowAction={withDepot ? (p) => (
                 <button type="button" className="btn-ghost mr-1 h-9 min-h-0 px-2.5 text-xs" onClick={() => setInfo(p)}>Consultar stock depósito</button>

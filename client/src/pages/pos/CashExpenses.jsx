@@ -47,7 +47,7 @@ export default function CashExpenses() {
             <Tile k="Caja abierta" v={`${data.session.caja} #${data.session.id}`} hint={`desde ${fmtDateTime(data.session.abierta_at)}`} />
             <Tile k="Gastos registrados" v={fmtNum(data.gastos.length)} />
             <Tile k="Total de gastos" v={fmtMoney(data.total)} tone="text-rose-300" />
-            <Tile k="Efectivo esperado" v={summary.data ? fmtMoney(summary.data.efectivo_esperado) : '…'} hint="inicial + efectivo cobrado − gastos" tone="text-brand-300" />
+            <Tile k="Efectivo esperado" v={summary.data ? fmtMoney(summary.data.efectivo_esperado) : '…'} hint="inicial + ventas efectivo + ingresos − gastos − retiros" tone="text-brand-300" />
           </div>
           {data.gastos.length === 0 ? (
             <Empty icon="tag" title="Sin gastos en esta caja">{canEdit ? 'Registrá cada gasto pagado con efectivo de la caja, con su comprobante si lo tenés.' : 'No tenés permiso para registrar gastos.'}</Empty>

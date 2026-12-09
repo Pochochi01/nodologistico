@@ -11,7 +11,7 @@ import { IMPORT_LIMITS, applyPlan, buildPlan, loadContext, parseCsv, resolvePric
 
 /**
  * Importación de artículos por CSV. Solo para complejos con complexes.importacion_articulos = 1
- * (hoy: Gabriel Prieto) y usuarios con el permiso productos.importar.
+ * (hoy: MotoRepuestos Prieto) y usuarios con el permiso productos.importar.
  */
 
 // Navegadores en Windows envían los .csv como application/vnd.ms-excel; algunos como text/plain u octet-stream.

@@ -10,8 +10,8 @@
  *   - a second run makes no changes (delta 0).
  *
  * Usage:
- *   npm run stock:inicial -- --complejo "Gabriel Prieto" --cantidad 100 [--dry-run]
- *   npm run stock:inicial -- --complejo "Gabriel Prieto" --rollback [--dry-run]
+ *   npm run stock:inicial -- --complejo "MotoRepuestos Prieto" --cantidad 100 [--dry-run]
+ *   npm run stock:inicial -- --complejo "MotoRepuestos Prieto" --rollback [--dry-run]
  * Options: --ubicacion A-01-01-01 (existing location to use instead of the staging one)
  *          --usuario admin@x.com  (user the movements are attributed to; default: the complex's first admin)
  * --rollback brings the initial batch to 0 (or to what is reserved) with AJUSTE movements; it does not touch other batches.

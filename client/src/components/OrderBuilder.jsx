@@ -13,6 +13,7 @@ import { smartFilter } from '../utils/search';
 export default function OrderBuilder({ catalog, clienteId, onSubmitted, compact = false, origen }) {
   const [qty, setQty] = useState({});
   const [search, setSearch] = useState('');
+  const [stockFilter, setStockFilter] = useState('');
   const [quote, setQuote] = useState(null);
   const [quoting, setQuoting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -35,7 +36,10 @@ export default function OrderBuilder({ catalog, clienteId, onSubmitted, compact 
   }, [key, clienteId]);
 
   const setQ = (id, v, max) => setQty((s) => ({ ...s, [id]: Math.max(0, Math.min(max, Number.isFinite(v) ? Math.floor(v) : 0)) }));
-  const list = useMemo(() => smartFilter(catalog, search, (p) => [p.nombre_producto, p.sku]), [catalog, search]);
+  // Products without stock are listed (they can be quoted/requested later) with a "Sin stock" badge; filter by stock
+  const list = useMemo(() => smartFilter(catalog, search, (p) => [p.nombre_producto, p.sku])
+    .filter((p) => !stockFilter || (stockFilter === 'con' ? p.disponible > 0 : p.disponible <= 0)), [catalog, search, stockFilter]);
+  const sinStock = useMemo(() => catalog.filter((p) => p.disponible <= 0).length, [catalog]);
   const quoteBy = Object.fromEntries((quote?.items || []).map((l) => [l.product_id, l]));
 
   const submit = async () => {
@@ -59,7 +63,9 @@ export default function OrderBuilder({ catalog, clienteId, onSubmitted, compact 
             <Icon name="search" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
             <input className="input pl-10" autoComplete="off" enterKeyHint="search" placeholder="Buscar por nombre o SKU" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Buscar producto" />
           </label>
+          <StockFilter value={stockFilter} onChange={setStockFilter} total={catalog.length} sin={sinStock} />
         </div>
+        {!list.length && <p className="py-8 text-center text-sm text-slate-400">Sin productos para los filtros seleccionados.</p>}
         <ul className={`grid gap-3 ${compact ? 'sm:grid-cols-2' : 'sm:grid-cols-2 xl:grid-cols-3'}`}>
           {list.map((p) => {
             const q = qty[p.id] || 0;
@@ -113,6 +119,23 @@ export default function OrderBuilder({ catalog, clienteId, onSubmitted, compact 
           </button>
         </div>
       </aside>
+    </div>
+  );
+}
+
+/** Todos / Con stock / Sin stock (with counts). Shared by the order forms. */
+export function StockFilter({ value, onChange, total, sin }) {
+  const opts = [['', 'Todos', total], ['con', 'Con stock', total - sin], ['sin', 'Sin stock', sin]];
+  return (
+    <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Filtrar por stock">
+      {opts.map(([k, l, n]) => (
+        <button key={k || 'all'} type="button" role="radio" aria-checked={value === k} onClick={() => onChange(k)}
+          className={`min-h-[36px] rounded-full border px-3 text-xs font-medium ${value === k
+            ? (k === 'sin' ? 'border-rose-400/50 bg-rose-500/15 text-rose-200' : 'border-brand-400/50 bg-brand-400/15 text-brand-200')
+            : 'border-white/10 text-slate-400 hover:text-white'}`}>
+          {l} <span className="num opacity-70">{n}</span>
+        </button>
+      ))}
     </div>
   );
 }

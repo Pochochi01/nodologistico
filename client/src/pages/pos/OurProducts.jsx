@@ -105,7 +105,7 @@ const ProductCard = memo(function ProductCard({ p, onOpen }) {
     <li className="card flex flex-col overflow-hidden">
       <button type="button" className="relative block aspect-square bg-white" onClick={() => onOpen(p.id)} aria-label={`Ver ${p.nombre_producto}`}>
         {p.imagen
-          ? <img src={p.imagen.thumb} alt={p.nombre_producto} loading="lazy" decoding="async" width="400" height="400" className="h-full w-full object-contain" />
+          ? <img src={p.imagen.thumb} alt={p.nombre_producto} loading="lazy" decoding="async" width="480" height="480" className="h-full w-full object-cover object-center" />
           : <span className="grid h-full w-full place-items-center bg-white/[0.03] text-slate-600"><Icon name="box" className="h-10 w-10" /></span>}
         {p.imagenes > 1 && <span className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] text-white">{p.imagenes} fotos</span>}
       </button>
@@ -165,7 +165,7 @@ function ProductDetail({ posId, id, onClose }) {
                 {p.imagenes.map((im, k) => (
                   <button key={im.id} type="button" onClick={() => setIdx(k)} aria-label={`Imagen ${k + 1}`}
                     className={`h-16 w-16 shrink-0 overflow-hidden rounded-xl border-2 bg-white ${k === idx ? 'border-brand-400' : 'border-transparent'}`}>
-                    <img src={im.thumb} alt="" loading="lazy" decoding="async" className="h-full w-full object-contain" />
+                    <img src={im.thumb} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover object-center" />
                   </button>
                 ))}
               </div>

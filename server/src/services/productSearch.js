@@ -11,6 +11,7 @@ import { resolvePriceTarget } from './productImport.js';
  *   provider_id  provider of the complex, or 'none' = products without provider
  *   category_id  category of the complex, or 'none' = products without category
  *   estado       'activo' | 'inactivo' | '' (all)
+ *   stock        'con' | 'sin' | '' (all) — depot stock (Σ inventory_batches.stock_fisico > 0 or not); index ix_batch_fefo
  *
  * ONE condition builder (buildWhere) is shared by the grid, the filter options and the article suggestions, so the
  * three always agree. Faceting rule (as in marketplaces / ERP): the options of a filter are counted applying every
@@ -38,6 +39,7 @@ export function parseFilters(q = {}) {
     provider: parseRef(q.provider_id, 'Proveedor'),
     category: parseRef(q.category_id, 'Categoría'),
     estado: ['activo', 'inactivo'].includes(q.estado) ? q.estado : '',
+    stock: ['con', 'sin'].includes(q.stock) ? q.stock : '',
   };
 }
 
@@ -50,6 +52,9 @@ function buildWhere(complexId, f, skip = []) {
   const params = [complexId];
   const on = (k) => !skip.includes(k);
   if (on('estado') && f.estado) { where.push('p.activo = ?'); params.push(f.estado === 'activo' ? 1 : 0); }
+  if (on('stock') && f.stock) {
+    where.push(`${f.stock === 'sin' ? 'NOT ' : ''}EXISTS (SELECT 1 FROM inventory_batches b0 WHERE b0.product_id = p.id AND b0.stock_fisico > 0)`);
+  }
   if (on('product') && f.product) { where.push('p.id = ?'); params.push(f.product); }
   if (on('category')) {
     if (f.category === 'none') where.push('p.category_id IS NULL');
@@ -134,7 +139,11 @@ export async function productFilters(db, complexId, raw = {}) {
   const wProv = buildWhere(complexId, f, ['provider']);
   const wCat = buildWhere(complexId, f, ['category']);
   const wAll = buildWhere(complexId, f);
-  const [[provs], [[provNone]], [cats], [[catNone]], [[all]], [art]] = await Promise.all([
+  const wStock = buildWhere(complexId, f, ['stock']);
+  const [[[stockCounts]], [provs], [[provNone]], [cats], [[catNone]], [[all]], [art]] = await Promise.all([
+    db.query(
+      `SELECT COUNT(*) AS total, COALESCE(SUM(EXISTS (SELECT 1 FROM inventory_batches b1 WHERE b1.product_id = p.id AND b1.stock_fisico > 0)), 0) AS con
+         FROM products p WHERE ${wStock.sql}`, wStock.params),
     db.query(
       `SELECT pr.id, pr.razon_social, pr.estado, (pr.deleted_at IS NOT NULL) AS eliminado, COUNT(*) AS productos
          FROM products p
@@ -167,6 +176,7 @@ export async function productFilters(db, complexId, raw = {}) {
     total: Number(all.n) || 0,
     sin_proveedor: Number(provNone.n) || 0,
     sin_categoria: Number(catNone.n) || 0,
+    stock: { con: Number(stockCounts.con) || 0, sin: (Number(stockCounts.total) || 0) - (Number(stockCounts.con) || 0) },
     proveedores, categorias,
     articulo: art[0] ? { id: art[0].id, sku: art[0].sku, nombre_producto: art[0].nombre_producto } : null,
   };

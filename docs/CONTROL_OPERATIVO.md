@@ -26,7 +26,7 @@
 | Cobrado | Σ pagos de la sesión, todos los medios (ventas + cobranzas − devoluciones) |
 | Gastos | Σ `cash_expenses` de la sesión |
 | **Recaudación esperada** | Cobrado − Gastos (ventas 150.000 − gastos 10.000 = 140.000) |
-| Efectivo esperado en caja | Monto inicial + efectivo cobrado − gastos (es lo que se compara al cerrar) |
+| Efectivo esperado en caja | Saldo inicial + ventas en efectivo + ingresos − gastos − retiros (es lo que se compara al cerrar) |
 | Recaudación declarada | Efectivo contado − monto inicial + cobros de otros medios |
 | Diferencia | Efectivo contado − efectivo esperado (= declarada − esperada) |
 

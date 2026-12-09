@@ -26,6 +26,7 @@ import * as locationTasks from '../controllers/locationTasks.controller.js';
 import * as pos from '../controllers/pos.controller.js';
 import * as catalogAdmin from '../controllers/catalogAdmin.controller.js';
 import * as catalogPublic from '../controllers/catalogPublic.controller.js';
+import * as receipts from '../controllers/receipts.controller.js';
 import * as productImport from '../controllers/productImport.controller.js';
 import * as returns from '../controllers/returns.controller.js';
 import * as posCatalog from '../controllers/posCatalog.controller.js';
@@ -45,6 +46,8 @@ const pdfLimiter = rateLimit({ windowMs: 60 * 1000, limit: Number(process.env.PU
 r.get('/public/catalog/:slug', ah(catalogPublic.getCatalog));
 r.get('/public/catalog/:slug/revista.pdf', pdfLimiter, ah(catalogPublic.magazinePdf));
 r.post('/public/catalog/:slug/requests', publicOrderLimiter, ah(catalogPublic.createRequest));
+// Payment receipt shared by WhatsApp: signed + expiring link (services/receipts.js), rate limited like the magazine PDF
+r.get('/public/receipts/:token', pdfLimiter, ah(receipts.publicPdf));
 
 r.use(authenticate, attachPermissions);
 r.get('/auth/me', ah(auth.me));
@@ -69,6 +72,7 @@ const staff = authorize(SA, AC, OP);
 t.get('/dashboard', staff, ah(dashboard.complexKpis));
 
 // Lookup of users (customers for a new order, authors in the returns history) + the Usuarios screen
+t.get('/clients/lookup', staff, requirePerm('pedidos.ver', 'usuarios.gestionar'), ah(users.clientLookup));
 t.get('/users', staff, requirePerm('usuarios.gestionar', 'pedidos.ver', 'reingresos.ver'), ah(users.list));
 t.post('/users', staff, requirePerm('usuarios.gestionar'), ah(users.create));
 t.put('/users/:id', staff, requirePerm('usuarios.gestionar'), ah(users.update));
@@ -222,6 +226,8 @@ t.get('/registers/:id/expenses', requirePerm('gastos.gestionar', 'ventas.ver'), 
 t.post('/registers/:id/expenses', requirePerm('gastos.gestionar'), handleUpload, ah(expenses.create));
 t.put('/cash-expenses/:id', requirePerm('gastos.gestionar'), handleUpload, ah(expenses.update));
 t.delete('/cash-expenses/:id', requirePerm('gastos.gestionar'), ah(expenses.remove));
+t.get('/registers/:id/movements', requirePerm('caja.operar', 'gastos.gestionar', 'ventas.ver'), ah(expenses.listMovs));
+t.post('/registers/:id/movements', requirePerm('caja.operar'), ah(expenses.createMov));
 
 // ---- POS: cajas, ventas, clientes, cuenta corriente, autorizaciones (F3)
 // Sales history: POS users, and the operational control (it shows the sales of each cash session)
@@ -234,6 +240,11 @@ t.post('/registers', requirePerm('pos.manage'), ah(pos.createRegister));
 t.get('/registers/:id/session', posView, ah(pos.currentSession));
 t.post('/registers/:id/open', requirePerm('caja.operar'), ah(pos.openRegister));
 t.post('/registers/:id/close', requirePerm('caja.operar'), ah(pos.closeRegister));
+t.get('/cash-sessions/:id/closing', posView, ah(pos.sessionClosing));
+// Payment receipts: A4 PDF (print / download / share by WhatsApp)
+const receiptView = requirePerm('ventas.ver', 'ventas.crear', 'pagos.gestionar', 'rendiciones.ver', 'rendiciones.revisar');
+t.get('/receipts/:tipo/:id/pdf', receiptView, ah(receipts.pdf));
+t.get('/receipts/:tipo/:id/share', receiptView, ah(receipts.share));
 
 t.get('/pos-catalog', requirePerm('ventas.crear'), assigned, ah(pos.posCatalog));
 t.post('/sales/quote', requirePerm('ventas.crear'), assigned, ah(pos.quote));

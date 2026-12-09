@@ -8,6 +8,8 @@ import { QUICK_QTY, keepFocus } from '../../components/InventorySelectionGrid';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHeader, QtyStepper, Spinner, Tabs, useToast } from '../../components/ui';
 import { fmtMoney, fmtNum } from '../../utils/format';
 import { smartFilter } from '../../utils/search';
+import CashBalance, { CLOSING, closingState } from '../../components/CashBalance';
+import ReceiptActions from '../../components/ReceiptActions';
 
 const METODOS = ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'OTRO'];
 const CONDICIONES = [{ key: 'CONTADO', label: 'Contado' }, { key: 'PARCIAL', label: 'Pago parcial' }, { key: 'CUENTA_CORRIENTE', label: 'Cuenta corriente' }];
@@ -29,7 +31,9 @@ export default function PosTerminal() {
   return (
     <>
       <PageHeader title="Punto de venta" subtitle={`${reg.pos_codigo} · ${reg.punto_venta}`}
-        actions={reg.session_id && can('caja.operar') && <CloseButton reg={reg} onDone={regs.reload} />} />
+        actions={reg.session_id && can('caja.operar') && (
+          <div className="flex flex-wrap gap-2"><MovementButton reg={reg} /><CloseButton reg={reg} onDone={regs.reload} /></div>
+        )} />
       {regs.data.length > 1 && (
         <Tabs value={reg.id} onChange={setRegId} tabs={regs.data.map((r) => ({ key: r.id, label: `${r.pos_codigo} · ${r.nombre}${r.session_id ? '' : ' (cerrada)'}` }))} />
       )}
@@ -46,21 +50,80 @@ function OpenRegister({ reg, canOpen, onOpened }) {
   const [err, setErr] = useState(null);
   const open = async (e) => {
     e.preventDefault(); setBusy(true); setErr(null);
-    try { await api.post(`/registers/${reg.id}/open`, { monto_inicial: Number(monto || 0) }); onOpened(); } catch (e2) { setErr(e2); } finally { setBusy(false); }
+    try { await api.post(`/registers/${reg.id}/open`, { monto_inicial: Number(monto) }); onOpened(); } catch (e2) { setErr(e2); } finally { setBusy(false); }
   };
   return (
     <form onSubmit={open} className="card mx-auto max-w-md p-6 text-center">
       <Icon name="store" className="mx-auto h-8 w-8 text-brand-400" />
       <h2 className="mt-3 text-lg font-semibold text-white">{reg.nombre} está cerrada</h2>
-      <p className="mt-1 text-sm text-slate-400">Abrí la caja con el efectivo inicial para empezar a vender. Próximo comprobante: N.º {fmtNum(reg.ultimo_numero + 1)}.</p>
+      <p className="mt-1 text-sm text-slate-400">Abrí la caja con el monto inicial para empezar a vender. Próximo comprobante: N.º {fmtNum(reg.ultimo_numero + 1)}.</p>
       {canOpen ? (
         <>
-          <Field label="Efectivo inicial" className="mt-5 text-left"><input className="input num text-lg" type="number" min="0" step="0.01" inputMode="decimal" value={monto} onChange={(e) => setMonto(e.target.value)} placeholder="0" /></Field>
+          <Field label="Monto inicial *" className="mt-5 text-left">
+            <input className="input num text-lg" type="number" min="0" step="0.01" inputMode="decimal" required value={monto}
+              onChange={(e) => setMonto(e.target.value)} placeholder="Ej.: 10000" aria-describedby="monto-inicial-hint" />
+          </Field>
+          <p id="monto-inicial-hint" className="mt-1 text-left text-xs text-slate-500">Dinero con el que comienza la caja. Se suma al saldo esperado del cierre. Si la caja arranca vacía, ingresá 0.</p>
           <ErrorBox error={err} />
-          <button className="btn-primary btn-xl mt-4 w-full" disabled={busy}>{busy ? <Spinner /> : 'Abrir caja'}</button>
+          <button className="btn-primary btn-xl mt-4 w-full" disabled={busy || monto === ''}>{busy ? <Spinner /> : 'Abrir caja'}</button>
         </>
       ) : <p className="mt-4 text-sm text-amber-300">No tenés permiso para abrir caja.</p>}
     </form>
+  );
+}
+
+/** Ingreso o retiro manual de efectivo de la caja abierta (append-only; se corrige con el movimiento opuesto). */
+function MovementButton({ reg }) {
+  const [open, setOpen] = useState(false);
+  const [tipo, setTipo] = useState('INGRESO');
+  const [monto, setMonto] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const toast = useToast();
+  const list = useApi(`/registers/${reg.id}/movements`, { skip: !open });
+  const reset = () => { setTipo('INGRESO'); setMonto(''); setMotivo(''); setErr(null); };
+  const save = async (e) => {
+    e.preventDefault(); setBusy(true); setErr(null);
+    try {
+      const r = (await api.post(`/registers/${reg.id}/movements`, { tipo, monto: Number(monto), motivo })).data;
+      toast(`${tipo === 'INGRESO' ? 'Ingreso' : 'Retiro'} registrado · saldo disponible ${fmtMoney(r.saldo_disponible)}`);
+      reset(); list.reload();
+    } catch (e2) { setErr(e2); } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <button className="btn-ghost" onClick={() => { reset(); setOpen(true); }}>Ingreso / retiro</button>
+      {open && (
+        <Modal open onClose={() => setOpen(false)} title="Movimiento de efectivo" subtitle={reg.nombre}>
+          <form onSubmit={save} className="space-y-3">
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Tipo de movimiento">
+              {[['INGRESO', 'Ingreso', 'Suma al saldo'], ['RETIRO', 'Retiro', 'Resta del saldo']].map(([k, l, h]) => (
+                <button key={k} type="button" role="radio" aria-checked={tipo === k} onClick={() => setTipo(k)}
+                  className={`min-h-[52px] rounded-xl border px-3 py-2 text-left ${tipo === k ? (k === 'INGRESO' ? 'border-emerald-400/50 bg-emerald-400/10 text-emerald-200' : 'border-rose-400/50 bg-rose-500/10 text-rose-200') : 'border-white/10 text-slate-300'}`}>
+                  <span className="block font-semibold">{l}</span><span className="block text-xs opacity-70">{h}</span>
+                </button>
+              ))}
+            </div>
+            <Field label="Monto"><input className="input num text-lg" type="number" min="0.01" step="0.01" inputMode="decimal" required value={monto} onChange={(e) => setMonto(e.target.value)} /></Field>
+            <Field label="Motivo"><input className="input" maxLength={160} required value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder={tipo === 'INGRESO' ? 'Ej.: refuerzo de cambio' : 'Ej.: depósito en banco'} /></Field>
+            <ErrorBox error={err} />
+            <button className="btn-primary btn-xl w-full" disabled={busy}>{busy ? <Spinner /> : `Registrar ${tipo === 'INGRESO' ? 'ingreso' : 'retiro'}`}</button>
+          </form>
+          {list.data?.length > 0 && (
+            <ul className="mt-5 space-y-1.5 border-t border-white/10 pt-4 text-sm">
+              <li className="text-xs uppercase tracking-wide text-slate-500">Movimientos de esta caja</li>
+              {list.data.map((m) => (
+                <li key={m.id} className="flex items-center justify-between gap-3">
+                  <span className="min-w-0 truncate text-slate-300">{m.motivo} <span className="text-xs text-slate-500">· {m.usuario}</span></span>
+                  <span className={`num shrink-0 ${m.tipo === 'INGRESO' ? 'text-emerald-300' : 'text-rose-300'}`}>{m.tipo === 'INGRESO' ? '+' : '−'} {fmtMoney(m.monto)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Modal>
+      )}
+    </>
   );
 }
 
@@ -76,27 +139,32 @@ function CloseButton({ reg, onDone }) {
     try { setResult((await api.post(`/registers/${reg.id}/close`, { efectivo_declarado: Number(declarado) })).data); } catch (e2) { setErr(e2); } finally { setBusy(false); }
   };
   const s = result || summary.data;
+  const st = result && CLOSING[result.estado_cierre || closingState(result.diferencia)];
   return (
     <>
       <button className="btn-ghost" onClick={() => { setOpen(true); setResult(null); setDeclarado(''); }}>Cerrar caja</button>
       {open && (
-        <Modal open onClose={() => { setOpen(false); if (result) onDone(); }} title={`Cierre de ${reg.nombre}`}>
+        <Modal open onClose={() => { setOpen(false); if (result) onDone(); }} title={`Cierre de ${reg.nombre}`}
+          subtitle={s ? `${fmtNum(s.ventas.cantidad)} ventas · ${fmtMoney(s.ventas.total)} vendido (todos los medios)` : undefined}>
           {!s ? <Loading /> : (
             <div className="space-y-4">
-              <dl className="grid grid-cols-2 gap-2 text-sm">
-                <dt className="text-slate-400">Ventas</dt><dd className="num text-right text-white">{fmtNum(s.ventas.cantidad)} · {fmtMoney(s.ventas.total)}</dd>
-                <dt className="text-slate-400">Efectivo inicial</dt><dd className="num text-right text-white">{fmtMoney(s.monto_inicial)}</dd>
-                {s.porMetodo.map((p) => (
-                  <Fragment key={`${p.metodo}-${p.concepto}`}><dt className="text-slate-400">{p.metodo.toLowerCase()} · {p.concepto.toLowerCase()}</dt>
-                    <dd className="num text-right text-white">{fmtMoney(p.monto)}</dd></Fragment>
-                ))}
-                {s.gastos?.total > 0 && (<><dt className="text-slate-400">Gastos de caja ({fmtNum(s.gastos.cantidad)})</dt><dd className="num text-right text-rose-300">− {fmtMoney(s.gastos.total)}</dd></>)}
-                <dt className="font-semibold text-white">Efectivo esperado</dt><dd className="num text-right text-lg font-semibold text-brand-300">{fmtMoney(s.efectivo_esperado)}</dd>
-              </dl>
+              <CashBalance session={s} contado={result ? result.efectivo_declarado : declarado} />
+              {s.porMetodo?.some((p) => p.metodo !== 'EFECTIVO') && (
+                <details className="text-sm">
+                  <summary className="cursor-pointer text-slate-400">Cobros por medio de pago (no se cuentan en caja)</summary>
+                  <dl className="mt-2 grid grid-cols-2 gap-1.5">
+                    {s.porMetodo.map((p) => (
+                      <Fragment key={`${p.metodo}-${p.concepto}`}><dt className="text-slate-400">{p.metodo.toLowerCase()} · {p.concepto.toLowerCase()}</dt>
+                        <dd className="num text-right text-white">{fmtMoney(p.monto)}</dd></Fragment>
+                    ))}
+                  </dl>
+                </details>
+              )}
               {result ? (
-                <p className={`rounded-xl px-4 py-3 text-sm ${result.diferencia === 0 ? 'bg-emerald-400/10 text-emerald-200' : 'bg-amber-400/10 text-amber-200'}`}>
-                  Caja cerrada. {result.diferencia === 0 ? 'Sin diferencias.' : `Diferencia: ${fmtMoney(result.diferencia)} (${result.diferencia > 0 ? 'sobrante' : 'faltante'}).`}
-                </p>
+                <div className="space-y-2">
+                  <p className={`rounded-xl px-4 py-3 text-sm ${st?.box || ''} ${st?.text || ''}`}>Caja cerrada · {st?.label}.</p>
+                  <a className="btn-ghost w-full justify-center" href={`/imprimir/caja/${s.id}/cierre`} target="_blank" rel="noreferrer">Imprimir cierre</a>
+                </div>
               ) : (
                 <form onSubmit={close} className="space-y-3">
                   <Field label="Efectivo contado"><input className="input num text-lg" type="number" min="0" step="0.01" inputMode="decimal" required value={declarado} onChange={(e) => setDeclarado(e.target.value)} /></Field>
@@ -159,13 +227,26 @@ function Terminal({ reg, onSold }) {
         pagos: condicion === 'CUENTA_CORRIENTE' ? [] : pagos.filter((p) => Number(p.monto) > 0).map((p) => ({ metodo: p.metodo, monto: Number(p.monto) })),
       });
       setTicket(data); toast(`Venta ${data.numero} registrada`); reset(); catalog.reload(); onSold();
-    } catch (e) { setErr(e); } finally { setBusy(false); }
+    } catch (e) { setErr(e); if (e.status === 409) catalog.reload(); } finally { setBusy(false); }
   };
 
   const canSubmit = items.length && quote && (quick ? ocasional.nombre && ocasional.telefono : customer)
     && (condicion === 'CONTADO' ? pagado >= total : condicion === 'PARCIAL' ? pagado > 0 && pagado < total : true);
 
   const byId = useMemo(() => new Map((catalog.data || []).map((p) => [p.id, p])), [catalog.data]);
+  // The catalog only lists products with stock: when it reloads (after a sale or a stock error), drop the cart lines
+  // that ran out and cap the rest to the stock left, so the quote never asks for what is no longer there.
+  useEffect(() => {
+    if (!catalog.data) return;
+    let changed = false; const next = {};
+    for (const [id, q] of Object.entries(cart)) {
+      const p = byId.get(Number(id));
+      const v = p ? Math.min(q, p.stock) : 0;
+      if (v !== q) changed = true;
+      if (v > 0) next[id] = v;
+    }
+    if (changed) { setCart(next); toast('Se ajustó el carrito: hay productos que se quedaron sin stock'); }
+  }, [byId]); // eslint-disable-line react-hooks/exhaustive-deps
   const quoteBy = useMemo(() => new Map((quote?.lines || []).map((l) => [l.product_id, l])), [quote]);
   const unidades = items.reduce((a, it) => a + it.cantidad, 0);
   const setQ = (p, v) => setCart((c) => ({ ...c, [p.id]: Math.max(0, Math.min(p.stock, v)) }));
@@ -192,12 +273,16 @@ function Terminal({ reg, onSold }) {
             )}
           </label>
         </div>
-        {catalog.loading && !catalog.data ? <Loading /> : (
+        {catalog.loading && !catalog.data ? <Loading /> : !rows.length ? (
+          <Empty icon="box" title={search ? 'Sin resultados' : 'No hay productos con stock'}>
+            {search ? 'Los productos sin stock no se venden en el POS: consultalos en Nuestros productos.' : 'Pedí reposición al depósito para empezar a vender.'}
+          </Empty>
+        ) : (
           <ul className="grid gap-2 sm:grid-cols-2 sm:gap-3 xl:grid-cols-3">
             {rows.map((p) => {
               const q = cart[p.id] || 0;
               return (
-                <li key={p.id} className={`card flex flex-col px-3 py-2 sm:p-4 ${q ? 'border-brand-400/40' : ''} ${p.stock === 0 ? 'opacity-50' : ''}`}>
+                <li key={p.id} className={`card flex flex-col px-3 py-2 sm:p-4 ${q ? 'border-brand-400/40' : ''} `}>
                   {/* pointerdown keeps the focus in the search: "search → tap → search next" without closing the keyboard */}
                   <button type="button" disabled={p.stock <= q} onPointerDown={keepFocus} onClick={() => setCart({ ...cart, [p.id]: q + 1 })}
                     className="flex min-h-[44px] items-center gap-3 text-left transition-transform duration-100 active:scale-[0.98] sm:block">
@@ -302,8 +387,9 @@ function Terminal({ reg, onSold }) {
             <p className="num text-3xl font-bold text-white">{fmtMoney(ticket.total)}</p>
             {ticket.vuelto > 0 && <p className="num text-xl text-emerald-300">Vuelto: {fmtMoney(ticket.vuelto)}</p>}
             {ticket.saldo_venta > 0 && <p className="num text-amber-300">Saldo a cuenta corriente: {fmtMoney(ticket.saldo_venta)}</p>}
-            <div className="flex gap-2 pt-2">
-              <a className="btn-ghost flex-1" href={`/imprimir/venta/${ticket.id}/ticket`} target="_blank" rel="noreferrer">Imprimir comprobante</a>
+            <ReceiptActions tipo="venta" id={ticket.id} className="justify-center pt-2" />
+            <div className="flex gap-2">
+              <a className="btn-ghost flex-1" href={`/imprimir/venta/${ticket.id}/ticket`} target="_blank" rel="noreferrer">Ticket 80 mm</a>
               <button className="btn-primary flex-1" onClick={() => setTicket(null)}>Nueva venta</button>
             </div>
           </div>

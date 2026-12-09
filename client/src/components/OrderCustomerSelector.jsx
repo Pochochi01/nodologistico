@@ -49,7 +49,7 @@ export default function OrderCustomerSelector({ value, onChange }) {
         ))}
       </div>
       {value.modo === 'REGISTRADO' ? (
-        <CustomerPicker value={value.customer} onSelect={(c) => onChange({ ...value, customer: c })} />
+        <CustomerPicker onlyActive value={value.customer} onSelect={(c) => onChange({ ...value, customer: c })} />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Nombre y apellido *"><input className="input" value={value.nombre} onChange={set('nombre')} maxLength={160} placeholder="Juan Pérez" /></Field>

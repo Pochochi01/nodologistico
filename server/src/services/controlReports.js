@@ -2,6 +2,7 @@ import PDFDocument from 'pdfkit';
 import { HttpError } from '../utils/http.js';
 import { fmtMoneyPlain } from '../utils/money.js';
 import { csvBuffer, xlsxBuffer } from '../utils/xlsx.js';
+import { CLOSING_LABELS } from './cashSession.js';
 import { controlHistory, filterRows, listSessions, posMetrics } from './controls.js';
 
 /**
@@ -31,17 +32,22 @@ export const REPORTS = {
   cajas: {
     title: 'Cajas (una fila por sesión)',
     columns: [
-      { key: 'caja', label: 'Caja', width: 20 }, { key: 'pv', label: 'Punto de venta', width: 22 }, { key: 'apertura', label: 'Apertura', width: 17 },
-      { key: 'cierre', label: 'Cierre', width: 17 }, { key: 'ventas', label: 'Ventas', type: 'number' }, { key: 'gastos', label: 'Gastos', type: 'number' },
-      { key: 'esperada', label: 'Recaudación esperada', type: 'number' }, { key: 'declarada', label: 'Recaudación declarada', type: 'number' },
-      { key: 'diferencia', label: 'Diferencia', type: 'number' }, { key: 'estado', label: 'Estado', width: 16 }, { key: 'revisor', label: 'Revisor', width: 18 },
+      { key: 'caja', label: 'Caja', width: 14 }, { key: 'pv', label: 'Punto de venta', width: 16 }, { key: 'apertura', label: 'Apertura', width: 13 },
+      { key: 'cierre', label: 'Cierre', width: 13 }, { key: 'ventas', label: 'Ventas', type: 'number' },
+      { key: 'saldo_inicial', label: 'Saldo inicial', type: 'number' }, { key: 'ventas_efectivo', label: 'Ventas efectivo', type: 'number' },
+      { key: 'ingresos', label: 'Ingresos', type: 'number' }, { key: 'gastos', label: 'Gastos', type: 'number' }, { key: 'retiros', label: 'Retiros', type: 'number' },
+      { key: 'esperado', label: 'Saldo esperado', type: 'number' }, { key: 'contado', label: 'Saldo contado', type: 'number' },
+      { key: 'diferencia', label: 'Diferencia', type: 'number' }, { key: 'cierre_estado', label: 'Estado de cierre', width: 13 },
+      { key: 'estado', label: 'Revisión', width: 12 }, { key: 'revisor', label: 'Revisor', width: 12 },
     ],
-    money: ['ventas', 'gastos', 'esperada', 'declarada', 'diferencia'],
+    money: ['ventas', 'saldo_inicial', 'ventas_efectivo', 'ingresos', 'gastos', 'retiros', 'esperado', 'contado', 'diferencia'],
     async rows(db, complexId, f) {
       return (await listSessions(db, complexId, { desde: f.desde, hasta: f.hasta, posId: f.posId })).map((c) => ({
         caja: `${c.caja} #${c.id}`, pv: `${c.pos_codigo} · ${c.punto_venta}`, apertura: c.abierta_at, cierre: c.cerrada_at || 'Abierta',
-        ventas: c.ventas_total, gastos: c.gastos_total, esperada: c.recaudacion_esperada, declarada: c.recaudacion_declarada,
-        diferencia: c.diferencia, estado: RES[c.estado] || c.estado, revisor: c.revisor || '',
+        ventas: c.ventas_total, saldo_inicial: c.monto_inicial, ventas_efectivo: c.cobrado_efectivo, ingresos: c.ingresos_total,
+        gastos: c.gastos_total, retiros: c.retiros_total, esperado: c.efectivo_esperado, contado: c.efectivo_declarado,
+        diferencia: c.diferencia, cierre_estado: CLOSING_LABELS[c.estado_cierre] || 'Caja abierta',
+        estado: RES[c.estado] || c.estado, revisor: c.revisor || '',
       }));
     },
   },
@@ -65,21 +71,25 @@ export const REPORTS = {
     columns: [
       { key: 'fecha', label: 'Fecha', width: 18 }, { key: 'origen', label: 'Origen', width: 16 }, { key: 'pv', label: 'Punto de venta', width: 26 },
       { key: 'detalle', label: 'Detalle', width: 24 }, { key: 'usuario', label: 'Usuario' },
-      { key: 'esperado', label: 'Esperado', type: 'number' }, { key: 'informado', label: 'Declarado / informado', type: 'number' }, { key: 'diferencia', label: 'Diferencia', type: 'number' },
+      { key: 'saldo_inicial', label: 'Saldo inicial', type: 'number' },
+      { key: 'esperado', label: 'Esperado', type: 'number' }, { key: 'informado', label: 'Contado / informado', type: 'number' }, { key: 'diferencia', label: 'Diferencia', type: 'number' },
+      { key: 'cierre_estado', label: 'Estado de cierre', width: 16 },
     ],
-    money: ['esperado', 'informado', 'diferencia'],
+    money: ['saldo_inicial', 'esperado', 'informado', 'diferencia'],
     async rows(db, complexId, f) {
       // Each closed session on its own (services/cashSession.js: expected already discounts its expenses)
       const cash = (await listSessions(db, complexId, { desde: f.desde, hasta: f.hasta, posId: f.posId, soloCerradas: true }))
         .filter((c) => Math.abs(c.diferencia) >= 0.01)
         .map((c) => ({ fecha: c.cerrada_at, codigo: c.pos_codigo, nombre: c.punto_venta, caja: `${c.caja} #${c.id}`, usuario: c.cerrada_por,
-          efectivo_esperado: c.recaudacion_esperada, efectivo_declarado: c.recaudacion_declarada, diferencia: c.diferencia }));
+          efectivo_esperado: c.efectivo_esperado, efectivo_declarado: c.efectivo_declarado, diferencia: c.diferencia, saldo_inicial: c.monto_inicial, estado_cierre: c.estado_cierre }));
       const ctrls = (await controlHistory(db, complexId, { posId: f.posId, desde: f.desde, hasta: f.hasta })).filter((c) => Math.abs(c.diferencia_monto) >= 0.01);
       return [
         ...cash.map((c) => ({ fecha: c.fecha, origen: 'Cierre de caja', pv: `${c.codigo} · ${c.nombre}`, detalle: c.caja, usuario: c.usuario,
-          esperado: c.efectivo_esperado, informado: c.efectivo_declarado, diferencia: c.diferencia })),
+          saldo_inicial: c.saldo_inicial, esperado: c.efectivo_esperado, informado: c.efectivo_declarado, diferencia: c.diferencia,
+          cierre_estado: CLOSING_LABELS[c.estado_cierre] || '' })),
         ...ctrls.map((c) => ({ fecha: c.fecha_revision, origen: 'Revisión', pv: `${c.pos_codigo} · ${c.punto_venta}`, detalle: `${c.periodo_desde} a ${c.periodo_hasta}`,
-          usuario: c.administrador, esperado: c.recaudacion_esperada, informado: c.recaudacion_informada, diferencia: c.diferencia_monto })),
+          usuario: c.administrador, saldo_inicial: null, esperado: c.recaudacion_esperada, informado: c.recaudacion_informada, diferencia: c.diferencia_monto,
+          cierre_estado: '' })),
       ].sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
     },
   },

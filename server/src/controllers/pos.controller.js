@@ -7,7 +7,8 @@ import {
   assertPosScope, createSale, customerBalance, generateAuthCode, openSessionFor, priceSale, saleVoidLock, VOID_BLOCKED_MESSAGE, voidSale,
 } from '../services/pos.js';
 import { EFFECTIVE_PRICES_SQL } from '../services/pricing.js';
-import { sessionSummary } from '../services/cashSession.js';
+import { calculateCashBalance, sessionSummary, sessionTotal } from '../services/cashSession.js';
+import { movementsBySession } from '../services/cashMovements.js';
 import { applySearch } from '../utils/search.js';
 
 const posFilter = (req, alias = 'pos') => (req.user.rol === 'PUNTO_VENTA' ? { sql: ` AND ${alias}.id = ?`, params: [req.user.point_of_sale_id] } : { sql: '', params: [] });
@@ -48,8 +49,11 @@ export async function createRegister(req, res) {
 }
 
 export async function openRegister(req, res) {
-  const monto = round2(req.body?.monto_inicial || 0);
-  if (!(monto >= 0)) throw new HttpError(400, 'Monto inicial inválido');
+  const raw = req.body?.monto_inicial;
+  if (raw === undefined || raw === null || raw === '') throw new HttpError(400, 'Indique el monto inicial de la caja (puede ser 0)');
+  const monto = round2(Number(raw));
+  if (!Number.isFinite(monto) || monto < 0) throw new HttpError(400, 'Monto inicial inválido: debe ser un número mayor o igual a 0');
+  if (monto > 100_000_000) throw new HttpError(400, 'Monto inicial fuera de rango');
   const id = await withTransaction(async (conn) => {
     const [[reg]] = await conn.query(
       `SELECT r.* FROM cash_registers r JOIN points_of_sale pos ON pos.id = r.point_of_sale_id WHERE r.id = ? AND pos.complex_id = ? FOR UPDATE`,
@@ -60,7 +64,8 @@ export async function openRegister(req, res) {
     const [[open]] = await conn.query('SELECT id FROM cash_sessions WHERE register_id = ? AND cerrada_at IS NULL', [reg.id]);
     if (open) throw new HttpError(409, 'La caja ya está abierta');
     const [r] = await conn.query('INSERT INTO cash_sessions (register_id, abierta_por, monto_inicial) VALUES (?,?,?)', [reg.id, req.user.id, monto]);
-    await audit(conn, req, { entidad: 'cash_session', entidadId: r.insertId, accion: 'APERTURA', estadoNuevo: 'ABIERTA', valorNuevo: { register_id: reg.id, monto_inicial: monto } });
+    await audit(conn, req, { entidad: 'cash_session', entidadId: r.insertId, accion: 'APERTURA_CAJA', estadoNuevo: 'ABIERTA',
+      valorNuevo: { usuario: req.user.nombre || req.user.id, usuario_id: req.user.id, caja_id: r.insertId, register_id: reg.id, saldo_inicial: monto, fecha: new Date().toISOString() } });
     return r.insertId;
   });
   emitSale(req, { type: 'register' });
@@ -82,18 +87,23 @@ export async function currentSession(req, res) {
 }
 
 export async function closeRegister(req, res) {
-  const declarado = round2(req.body?.efectivo_declarado);
-  if (!(declarado >= 0)) throw new HttpError(400, 'Indique el efectivo contado');
+  const raw = req.body?.efectivo_declarado;
+  const declarado = raw === undefined || raw === null || raw === '' ? NaN : round2(Number(raw));
+  if (!Number.isFinite(declarado) || declarado < 0) throw new HttpError(400, 'Indique el efectivo contado (número mayor o igual a 0)');
   const out = await withTransaction(async (conn) => {
     const { session } = await openSessionFor(conn, req, Number(req.params.id));
     const sum = await sessionSummary(conn, session.id);
-    // Expected cash already discounts the session's operating expenses (snapshot stored at closing)
-    await conn.query('UPDATE cash_sessions SET cerrada_por = ?, cerrada_at = NOW(), efectivo_esperado = ?, efectivo_declarado = ?, total_gastos = ? WHERE id = ?',
-      [req.user.id, sum.efectivo_esperado, declarado, sum.gastos.total, session.id]);
-    const diferencia = round2(declarado - sum.efectivo_esperado);
-    await audit(conn, req, { entidad: 'cash_session', entidadId: session.id, accion: 'CIERRE', estadoAnterior: 'ABIERTA', estadoNuevo: 'CERRADA',
-      valorNuevo: { efectivo_esperado: sum.efectivo_esperado, efectivo_declarado: declarado, total_gastos: sum.gastos.total, diferencia } });
-    return { ...sum, efectivo_declarado: declarado, diferencia };
+    // Same formula as every screen/report (services/cashSession.js) — snapshot of every figure stored at closing
+    const bal = calculateCashBalance(sum.balance, declarado);
+    await conn.query(
+      `UPDATE cash_sessions SET cerrada_por = ?, cerrada_at = NOW(), efectivo_esperado = ?, efectivo_declarado = ?, total_gastos = ?,
+              total_ventas_efectivo = ?, total_ingresos = ?, total_retiros = ?, diferencia_cierre = ? WHERE id = ?`,
+      [req.user.id, bal.saldo_esperado, declarado, bal.gastos, bal.ventas_efectivo, bal.ingresos, bal.retiros, bal.diferencia, session.id]);
+    await audit(conn, req, { entidad: 'cash_session', entidadId: session.id, accion: 'CIERRE_CAJA', estadoAnterior: 'ABIERTA', estadoNuevo: 'CERRADA',
+      valorNuevo: { usuario: req.user.nombre || req.user.id, usuario_id: req.user.id, caja_id: session.id, saldo_inicial: bal.saldo_inicial,
+        ventas: bal.ventas_efectivo, ingresos: bal.ingresos, gastos: bal.gastos, retiros: bal.retiros,
+        saldo_esperado: bal.saldo_esperado, saldo_contado: declarado, diferencia: bal.diferencia, estado_cierre: bal.estado_cierre } });
+    return { ...sum, efectivo_declarado: declarado, diferencia: bal.diferencia, estado_cierre: bal.estado_cierre, balance: bal };
   });
   emitSale(req, { type: 'register' });
   res.json(out);
@@ -269,6 +279,7 @@ export async function searchCustomers(req, res) {
   const params = [req.complexId];
   if (req.query.tipo) { where.push('c.tipo = ?'); params.push(req.query.tipo); }
   if (req.query.con_saldo === '1') where.push('COALESCE(l.saldo, 0) <> 0');
+  if (req.query.activo === '1') where.push('c.activo = 1'); // order forms: only active customers
   const s = applySearch(where, params, q, ['c.nombre', 'c.dni', 'c.telefono', 'c.email']);
   res.json(await query(
     `SELECT c.id, c.tipo, c.nombre, c.dni, c.telefono, c.email, c.direccion, c.limite_credito, c.activo, COALESCE(l.saldo, 0) AS saldo
@@ -313,7 +324,7 @@ export async function account(req, res) {
   const [c] = await query('SELECT id, tipo, nombre, dni, telefono, email, limite_credito FROM customers WHERE id = ? AND complex_id = ?', [req.params.id, req.complexId]);
   if (!c) throw new HttpError(404, 'Cliente no encontrado');
   const movimientos = await query(
-    `SELECT l.id, l.tipo, l.debe, l.haber, l.descripcion, l.created_at, l.sale_id, s.numero AS venta, u.nombre AS usuario,
+    `SELECT l.id, l.tipo, l.debe, l.haber, l.descripcion, l.created_at, l.sale_id, l.payment_id, s.numero AS venta, u.nombre AS usuario,
             SUM(l.debe - l.haber) OVER (ORDER BY l.id) AS saldo
        FROM customer_ledger l LEFT JOIN sales s ON s.id = l.sale_id JOIN users u ON u.id = l.user_id
       WHERE l.customer_id = ? ORDER BY l.id DESC LIMIT 500`, [c.id]);
@@ -326,6 +337,8 @@ export async function receivePayment(req, res) {
   const monto = round2(req.body?.monto);
   if (!(monto > 0)) throw new HttpError(400, 'Monto inválido');
   if (!['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'OTRO'].includes(req.body?.metodo)) throw new HttpError(400, 'Método de pago inválido');
+  const observaciones = String(req.body?.observaciones ?? '').trim() || null;
+  if (observaciones && observaciones.length > 255) throw new HttpError(400, 'Observaciones: máximo 255 caracteres');
   const out = await withTransaction(async (conn) => {
     const [[c]] = await conn.query('SELECT id, nombre FROM customers WHERE id = ? AND complex_id = ? AND deleted_at IS NULL', [req.params.id, req.complexId]);
     if (!c) throw new HttpError(404, 'Cliente no encontrado');
@@ -333,13 +346,13 @@ export async function receivePayment(req, res) {
     const saldo = await customerBalance(conn, c.id, { lock: true });
     if (monto > saldo) throw new HttpError(422, `El cliente debe ${saldo}: no se puede cobrar ${monto}`);
     const [p] = await conn.query(
-      `INSERT INTO payments (complex_id, session_id, customer_id, metodo, monto, concepto, user_id) VALUES (?,?,?,?,?, 'COBRANZA', ?)`,
-      [req.complexId, session.id, c.id, req.body.metodo, monto, req.user.id]);
+      `INSERT INTO payments (complex_id, session_id, customer_id, metodo, monto, concepto, user_id, observaciones) VALUES (?,?,?,?,?, 'COBRANZA', ?, ?)`,
+      [req.complexId, session.id, c.id, req.body.metodo, monto, req.user.id, observaciones]);
     await conn.query(
       `INSERT INTO customer_ledger (customer_id, tipo, haber, payment_id, descripcion, user_id) VALUES (?, 'PAGO', ?, ?, ?, ?)`,
       [c.id, monto, p.insertId, `Cobranza ${req.body.metodo.toLowerCase()}`, req.user.id]);
     await audit(conn, req, { entidad: 'customer', entidadId: c.id, accion: 'COBRANZA', valorAnterior: { saldo }, valorNuevo: { saldo: round2(saldo - monto) }, detalle: { monto, metodo: req.body.metodo } });
-    return { saldo: round2(saldo - monto) };
+    return { saldo: round2(saldo - monto), payment_id: p.insertId, recibo: `R-${String(p.insertId).padStart(8, '0')}` };
   });
   emitSale(req, { type: 'payment' });
   res.status(201).json(out);
@@ -364,6 +377,12 @@ export async function adjustAccount(req, res) {
 }
 
 /** Catálogo del mostrador: precio del canal del PV y stock del PV (una consulta). */
+/**
+ * Catalog of the POS terminal (direct and quick sales): ONLY products with stock > 0 at the PV — an item that cannot be
+ * sold is never offered. Products without stock stay visible where they can still be requested or quoted
+ * (orders, PV replenishment, Nuestros productos, Productos) with a "Sin stock" badge. createSale re-checks the stock
+ * under lock, so a race (last unit sold by another register) still fails safely with 409.
+ */
 export async function posCatalog(req, res) {
   const out = await withTransaction(async (conn) => {
     const { pos } = await openSessionFor(conn, req, Number(req.query.register_id));
@@ -372,9 +391,23 @@ export async function posCatalog(req, res) {
       `SELECT p.id, p.sku, p.nombre_producto, p.unidad_medida, p.alicuota_iva, COALESCE(ps.stock_actual, 0) AS stock, pr.precio
          FROM products p
          JOIN (${EFFECTIVE_PRICES_SQL}) pr ON pr.product_id = p.id
-         JOIN pos_stock ps ON ps.product_id = p.id AND ps.point_of_sale_id = ? AND ps.asignado = 1
+         JOIN pos_stock ps ON ps.product_id = p.id AND ps.point_of_sale_id = ? AND ps.asignado = 1 AND ps.stock_actual > 0
         WHERE p.complex_id = ? AND p.activo = 1 ORDER BY p.nombre_producto`, [channelId, req.complexId, pos.id, req.complexId]);
     return rows;
   });
   res.json(out);
+}
+
+/** Cash-closing receipt (print view /imprimir/caja/:id/cierre): every figure of the official formula. */
+export async function sessionClosing(req, res) {
+  const [[s]] = await pool.query(
+    `SELECT cs.id, cs.abierta_at, cs.cerrada_at, r.nombre AS caja, r.point_of_sale_id, pos.codigo AS pos_codigo, pos.nombre AS punto_venta,
+            ua.nombre AS abierta_por, uc.nombre AS cerrada_por
+       FROM cash_sessions cs JOIN cash_registers r ON r.id = cs.register_id JOIN points_of_sale pos ON pos.id = r.point_of_sale_id
+       JOIN users ua ON ua.id = cs.abierta_por LEFT JOIN users uc ON uc.id = cs.cerrada_por
+      WHERE cs.id = ? AND pos.complex_id = ?`, [req.params.id, req.complexId]);
+  if (!s) throw new HttpError(404, 'Caja no encontrada');
+  await assertPosScope(pool, req, s.point_of_sale_id);
+  const t = await sessionTotal(pool, s.id);
+  res.json({ ...s, ...t, movimientos: await movementsBySession(pool, s.id) });
 }

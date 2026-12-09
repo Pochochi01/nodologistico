@@ -66,7 +66,7 @@ Un mismo lote puede ingresar en varias ubicaciones, o en varias entregas.
 - Integraciones por API: una línea sin ubicación usa el slot dedicado si está habilitado. Cada recepción registra en el log y en la auditoría el resultado por línea: en slot, otra ubicación, sin slot, slot inactivo o eliminado.
 
 ### Importar artículos (CSV)
-*Menú: Importar artículos* — disponible solo en los complejos habilitados (Gabriel Prieto).
+*Menú: Importar artículos* — disponible solo en los complejos habilitados (MotoRepuestos Prieto).
 1. Descargá la plantilla o usá tu archivo con las columnas **Código, Artículo, Categoría, Proveedor, Precio** (coma o punto y coma; el orden de las columnas no importa).
 2. Elegí para qué punto de venta son los precios (por defecto, canal Minorista) y tocá **Analizar archivo**. Todavía no se guarda nada.
 3. Revisá el resumen (productos a crear y actualizar, categorías y proveedores nuevos, relaciones, precios, errores) y el detalle por fila.

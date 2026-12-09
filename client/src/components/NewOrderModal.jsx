@@ -1,23 +1,22 @@
 import { useState } from 'react';
 import { useApi } from '../hooks/useApi';
 import OrderBuilder from './OrderBuilder';
+import WholesaleClientPicker from './WholesaleClientPicker';
 import { Field, Loading, Modal, useToast } from './ui';
 
-/** Carga de pedido por el administrador en nombre de un cliente (precio según el canal del cliente). */
+/**
+ * Carga de pedido por el administrador en nombre de un cliente mayorista (precio según el canal del cliente).
+ * El cliente se elige con un autocomplete (WholesaleClientPicker); el pedido se asocia por su id (cliente_id).
+ */
 export default function NewOrderModal({ onClose, onCreated }) {
-  const clients = useApi('/users', { params: { rol: 'CLIENTE' } });
-  const [clientId, setClientId] = useState('');
-  const client = clients.data?.find((c) => String(c.id) === clientId);
+  const [client, setClient] = useState(null);
   const catalog = useApi('/catalog', { params: { channel_id: client?.sales_channel_id }, skip: !client });
   const toast = useToast();
 
   return (
     <Modal open onClose={onClose} title="Cargar pedido" wide>
       <Field label="Cliente" className="mb-5">
-        <select className="input" value={clientId} onChange={(e) => setClientId(e.target.value)}>
-          <option value="">Seleccioná un cliente…</option>
-          {clients.data?.filter((c) => c.activo).map((c) => <option key={c.id} value={c.id}>{c.razon_social} — {c.canal_nombre}</option>)}
-        </select>
+        <WholesaleClientPicker value={client} onSelect={setClient} />
       </Field>
       {client && (catalog.loading && !catalog.data ? <Loading /> : catalog.data && (
         <OrderBuilder key={client.id} compact catalog={catalog.data} clienteId={client.id}
