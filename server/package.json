@@ -18,6 +18,7 @@
     "seed:reingresos": "node db/scripts/seed-reingresos.js",
     "images:cleanup": "node db/scripts/images-cleanup.js",
     "images:thumbs": "node db/scripts/images-thumbs.js",
+    "images:verify": "node db/scripts/images-verify.js",
     "bench": "node scripts/bench.mjs",
     "bench:quick": "node scripts/bench.mjs --skip-data"
   },

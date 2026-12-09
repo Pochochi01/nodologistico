@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import fs from 'node:fs';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -22,6 +23,17 @@ if (isProd) {
     console.error(['Configuración de producción inválida:', ...problems.map((p) => ` - ${p}`)].join('\n'));
     process.exit(1);
   }
+}
+
+// Images folder: it must exist and be writable by the process user (VPS: chown to the PM2 user). Without this,
+// uploads fail with a 500 and the static route answers 404 for every image.
+try {
+  fs.mkdirSync(UPLOAD_ROOT, { recursive: true });
+  fs.accessSync(UPLOAD_ROOT, fs.constants.R_OK | fs.constants.W_OK);
+  console.log(`Imágenes: ${UPLOAD_ROOT}`);
+} catch (e) {
+  console.error(`La carpeta de imágenes no es accesible (${UPLOAD_ROOT}): ${e.code || e.message}. Revise PRODUCT_IMAGE_PATH y permisos.`);
+  if (isProd) process.exit(1);
 }
 
 const app = express();

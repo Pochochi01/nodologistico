@@ -1,4 +1,5 @@
 import { fmtMoney, fmtNum } from '../utils/format';
+import SafeImage from './SafeImage';
 
 /**
  * Card de producto ÚNICA para: catálogo público, revista web y catálogo del cliente B2B (OrderBuilder).
@@ -11,10 +12,8 @@ export default function CatalogCard({ product: p, priceNode, children, selected 
   return (
     <article className={`group flex h-full flex-col overflow-hidden rounded-2xl border bg-ink-900/80 transition-[border-color] duration-150 ${selected ? 'border-brand-400/50' : 'border-white/[0.07]'}`}>
       <div className={`relative overflow-hidden bg-white ${compact ? 'aspect-[4/3]' : 'aspect-square'}`}>
-        {p.imagen ? (
-          <img src={p.imagen.thumb} srcSet={`${p.imagen.thumb} 400w, ${p.imagen.url} 1200w`} sizes="(min-width: 1024px) 25vw, (min-width: 640px) 45vw, 90vw"
-            alt={nombre} loading="lazy" decoding="async" width="480" height="480" className="h-full w-full object-cover object-center transition-transform duration-300 ease-out group-hover:scale-[1.03]" />
-        ) : <div className="grid h-full place-items-center text-sm text-slate-400">Sin imagen</div>}
+        <SafeImage src={p.imagen?.thumb} srcSet={p.imagen ? `${p.imagen.thumb} 400w, ${p.imagen.url} 1200w` : undefined} sizes="(min-width: 1024px) 25vw, (min-width: 640px) 45vw, 90vw"
+          alt={nombre} width="480" height="480" label="Sin imagen" className="h-full w-full object-cover object-center transition-transform duration-300 ease-out group-hover:scale-[1.03]" />
         {p.destacado && <span className="absolute left-3 top-3 rounded-full bg-ink-950/80 px-2.5 py-1 text-[11px] font-semibold text-brand-300 backdrop-blur">Destacado</span>}
         {sinStock && <span className="absolute right-3 top-3 rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow">Sin stock</span>}
       </div>

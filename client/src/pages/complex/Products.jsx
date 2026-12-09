@@ -7,6 +7,7 @@ import Icon from '../../components/Icon';
 import { Badge, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Spinner, Tabs, useToast } from '../../components/ui';
 import { fmtDate, fmtMoney, fmtNum } from '../../utils/format';
 import { optimizeImage } from '../../utils/imageOptimize';
+import SafeImage from '../../components/SafeImage';
 
 const IVAS = [0, 2.5, 5, 10.5, 21, 27];
 const PAGE_SIZE = 50;
@@ -209,9 +210,7 @@ function ArticlePicker({ className, search, filterParams, selected, articuloId, 
   );
 }
 
-const Thumb = ({ src }) => (src
-  ? <img src={src} alt="" loading="lazy" decoding="async" className="h-10 w-10 shrink-0 rounded-lg bg-white object-cover object-center" />
-  : <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-white/[0.04] text-slate-600"><Icon name="box" className="h-4 w-4" /></span>);
+const Thumb = ({ src }) => <SafeImage src={src} className="h-10 w-10 shrink-0 rounded-lg bg-white object-cover object-center" />;
 
 /** Provider(s) and category, tolerant to missing data (no provider, no category, deleted / inactive ones). */
 function Meta({ p }) {
@@ -408,7 +407,7 @@ const ImageSlot = memo(function ImageSlot({ img, preview, busy, large, onFile, o
   return (
     <div className={`group relative overflow-hidden rounded-2xl border border-dashed border-white/15 bg-white/[0.02] ${large ? 'aspect-[4/3] max-w-md' : 'aspect-square'}`}>
       {src ? (
-        <img src={src} alt="" loading="lazy" decoding="async" className={`h-full w-full bg-white object-contain ${preview ? 'opacity-60' : ''}`} />
+        <SafeImage src={src} label="No se pudo cargar: reemplácela" className={`h-full w-full bg-white object-contain ${preview ? 'opacity-60' : ''}`} />
       ) : (
         <button type="button" className="grid h-full w-full place-items-center text-slate-500 hover:text-white" disabled={busy} onClick={() => input.current?.click()} aria-label="Agregar imagen">
           <span className="flex flex-col items-center gap-1 text-sm"><Icon name="plus" className="h-6 w-6" />{large ? 'Subir imagen' : 'Agregar'}</span>

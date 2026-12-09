@@ -2,7 +2,11 @@ import { pool, withTransaction } from '../config/db.js';
 import { HttpError } from '../utils/http.js';
 import { audit } from './audit.js';
 import { invalidate } from './cache.js';
-import { MAX_IMAGES_PER_PRODUCT, deleteImageFiles, imageUrls, storeImage } from './media.js';
+import { MAX_IMAGES_PER_PRODUCT, UPLOAD_ROOT, deleteImageFiles, imageUrls, storeImage } from './media.js';
+import { logEvent } from '../utils/logger.js';
+
+/** Upload trace (IMAGE_DEBUG=1): received → processed → saved → URL returned. Off by default. */
+const trace = (msg, data) => { if (process.env.IMAGE_DEBUG === '1') { logEvent('info', `[imagen] ${msg}`, data); console.log(`[imagen] ${msg}`, JSON.stringify(data)); } };
 
 /**
  * Product images (product_images): 1 main + up to MAX_IMAGES_PER_PRODUCT−1 secondary, ordered by `orden`.
@@ -38,7 +42,9 @@ async function lockProductImages(conn, complexId, productId) {
 export async function addImage(req, productId, buffer, { slot = 'secundaria', replaceId = null } = {}) {
   if (!['principal', 'secundaria'].includes(slot)) throw new HttpError(400, 'slot inválido (principal o secundaria)');
   const complexId = req.complexId;
+  trace('recibida', { complex_id: complexId, product_id: productId, campo: req.file?.fieldname, mime: req.file?.mimetype, bytes: buffer?.length ?? 0, slot, replaceId });
   const base = await storeImage(buffer, complexId, 'producto');
+  trace('procesada y guardada', { archivo: base, carpeta: `${UPLOAD_ROOT}/${complexId}` });
   let replaced = null;
   try {
     const id = await withTransaction(async (conn) => {
@@ -66,6 +72,7 @@ export async function addImage(req, productId, buffer, { slot = 'secundaria', re
     });
     if (replaced) await deleteImageFiles(complexId, replaced.archivo);
     invalidate(`complex:${complexId}:`);
+    trace('registrada en BD', { image_id: id, product_id: productId, ...imageUrls(complexId, base) });
     return { id, es_principal: replaced ? Boolean(replaced.es_principal) : undefined, ...imageUrls(complexId, base) };
   } catch (e) {
     await deleteImageFiles(complexId, base); // the transaction failed: the new file must not stay orphaned

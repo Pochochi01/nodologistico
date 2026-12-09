@@ -1642,6 +1642,43 @@ test('Producto: imagen principal + 3 adicionales, reemplazo, orden, borrado fís
   assert.equal((await call('DELETE', `/products/${other.id}/images/${sec[2].id}`, 'adm')).s, 404);
 });
 
+test('Imagen de producto de punta a punta: alta → subida → URL servida por HTTP en detalle y listado → edición la conserva', async () => {
+  const ORIGIN = B.replace(/\/api$/, '');
+  const served = async (url) => {
+    assert.match(url, /^\/uploads\/\d+\/p[0-9a-f]{32}(_t)?\.webp$/, `URL relativa, sin dobles barras ni localhost: ${url}`);
+    const r = await fetch(`${ORIGIN}${url}`);
+    const body = Buffer.from(await r.arrayBuffer());
+    return { s: r.status, type: r.headers.get('content-type'), fmt: r.ok ? (await sharpMod(body).metadata()).format : null };
+  };
+  const sku = `E2EIMG${Date.now() % 1e6}`;
+  const created = await call('POST', '/products', 'adm', { sku, nombre_producto: 'Producto imagen e2e', costo_base: 50 });
+  assert.equal(created.s, 201, JSON.stringify(created.j));
+  const up = await upImg(created.j.id, 'adm', await imgBuf(1200, 800), { fields: { slot: 'principal' } });
+  assert.equal(up.s, 201, JSON.stringify(up.j));
+  // BD: the row stores the generated base name (not NULL / empty / original name)
+  const row = await one('SELECT archivo FROM product_images WHERE id = ?', [up.j.id]);
+  assert.match(row.archivo, /^p[0-9a-f]{32}$/);
+  assert.ok(up.j.url.endsWith(`${row.archivo}.webp`), 'the returned URL matches the stored name');
+  // detail (edit modal) and HTTP
+  const d = (await call('GET', `/products/${created.j.id}`, 'adm')).j;
+  assert.equal(d.imagenes[0].url, up.j.url);
+  for (const u of [d.imagenes[0].url, d.imagenes[0].thumb]) assert.deepEqual(await served(u), { s: 200, type: 'image/webp', fmt: 'webp' }, u);
+  // list (Productos table) uses the thumbnail of the same file
+  const list = (await call('GET', `/products?q=${sku}`, 'adm')).j;
+  const item = (list.items || list).find((x) => x.id === created.j.id);
+  assert.equal(item.imagen, d.imagenes[0].thumb);
+  assert.equal((await served(item.imagen)).s, 200);
+  // editing the product data does not lose the image
+  assert.equal((await call('PUT', `/products/${created.j.id}`, 'adm', { sku, nombre_producto: 'Producto imagen e2e (editado)', costo_base: 60 })).s, 200);
+  const d2 = (await call('GET', `/products/${created.j.id}`, 'adm')).j;
+  assert.equal(d2.imagenes.length, 1); assert.equal(d2.imagenes[0].url, up.j.url);
+  // replacing it: new URL served, old one 404 (no stale file)
+  const rep = await upImg(created.j.id, 'adm', await imgBuf(500, 500, 'png'), { name: 'n.png', type: 'image/png', fields: { slot: 'principal' } });
+  assert.equal(rep.s, 201);
+  assert.equal((await served(rep.j.url)).s, 200);
+  assert.equal((await served(up.j.url)).s, 404);
+});
+
 test('Producto: costo, IVA, utilidad y precio de venta sin recálculo automático', async () => {
   const prods = (await call('GET', '/products', 'adm')).j;
   const p = prods.find((x) => x.precio_venta);
