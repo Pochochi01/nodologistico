@@ -388,12 +388,15 @@ export async function posCatalog(req, res) {
     const { pos } = await openSessionFor(conn, req, Number(req.query.register_id));
     const channelId = pos.sales_channel_id || (await conn.query(`SELECT id FROM sales_channels WHERE complex_id = ? AND codigo = 'MINORISTA'`, [pos.complex_id]))[0][0]?.id;
     const [rows] = await conn.query(
-      `SELECT p.id, p.sku, p.nombre_producto, p.unidad_medida, p.alicuota_iva, COALESCE(ps.stock_actual, 0) AS stock, pr.precio
+      `SELECT p.id, p.sku, p.nombre_producto, p.unidad_medida, p.alicuota_iva, COALESCE(ps.stock_actual, 0) AS stock, pr.precio,
+              (SELECT i.archivo FROM product_images i WHERE i.product_id = p.id AND i.deleted_at IS NULL
+                ORDER BY i.es_principal DESC, i.orden, i.id LIMIT 1) AS imagen_archivo
          FROM products p
          JOIN (${EFFECTIVE_PRICES_SQL}) pr ON pr.product_id = p.id
          JOIN pos_stock ps ON ps.product_id = p.id AND ps.point_of_sale_id = ? AND ps.asignado = 1 AND ps.stock_actual > 0
         WHERE p.complex_id = ? AND p.activo = 1 ORDER BY p.nombre_producto`, [channelId, req.complexId, pos.id, req.complexId]);
-    return rows;
+    // Main image (uniform 480×480 thumbnail) for the product cards
+    return rows.map(({ imagen_archivo: a, ...r }) => ({ ...r, imagen: a ? `/uploads/${req.complexId}/${a}_t.webp` : null }));
   });
   res.json(out);
 }

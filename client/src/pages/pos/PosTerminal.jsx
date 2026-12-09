@@ -3,6 +3,7 @@ import { api } from '../../services/api';
 import { useApi, useLiveEvents } from '../../hooks/useApi';
 import { useAuth } from '../../context/AuthContext';
 import Icon from '../../components/Icon';
+import SafeImage from '../../components/SafeImage';
 import CustomerPicker from '../../components/CustomerPicker';
 import { QUICK_QTY, keepFocus } from '../../components/InventorySelectionGrid';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHeader, QtyStepper, Spinner, Tabs, useToast } from '../../components/ui';
@@ -278,23 +279,25 @@ function Terminal({ reg, onSold }) {
             {search ? 'Los productos sin stock no se venden en el POS: consultalos en Nuestros productos.' : 'Pedí reposición al depósito para empezar a vender.'}
           </Empty>
         ) : (
-          <ul className="grid gap-2 sm:grid-cols-2 sm:gap-3 xl:grid-cols-3">
+          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 2xl:grid-cols-4">
             {rows.map((p) => {
               const q = cart[p.id] || 0;
               return (
-                <li key={p.id} className={`card flex flex-col px-3 py-2 sm:p-4 ${q ? 'border-brand-400/40' : ''} `}>
+                <li key={p.id} className={`card flex flex-col overflow-hidden ${q ? 'border-brand-400/60 ring-1 ring-brand-400/40' : ''}`}>
                   {/* pointerdown keeps the focus in the search: "search → tap → search next" without closing the keyboard */}
                   <button type="button" disabled={p.stock <= q} onPointerDown={keepFocus} onClick={() => setCart({ ...cart, [p.id]: q + 1 })}
-                    className="flex min-h-[44px] items-center gap-3 text-left transition-transform duration-100 active:scale-[0.98] sm:block">
-                    <span className="min-w-0 flex-1">
-                      <span className="line-clamp-2 font-medium text-white sm:line-clamp-none">{p.nombre_producto}</span>
-                      <span className="num block text-xs text-slate-500">{p.sku} · stock {fmtNum(p.stock)}<span className="hidden sm:inline"> · IVA {Number(p.alicuota_iva)}%</span></span>
+                    className="flex flex-1 flex-col text-left transition-transform duration-100 active:scale-[0.98] disabled:opacity-60">
+                    <span className="relative block aspect-square w-full bg-white">
+                      <SafeImage src={p.imagen} alt={p.nombre_producto} width="480" height="480" label="Sin imagen" className="h-full w-full object-cover object-center" />
+                      {q > 0 && <span className="num absolute right-2 top-2 rounded-full bg-brand-400 px-2 py-0.5 text-xs font-bold text-ink-950 shadow">× {fmtNum(q)}</span>}
                     </span>
-                    <span className="num block shrink-0 text-right font-semibold text-white sm:mt-2 sm:text-left sm:text-lg">{fmtMoney(p.precio)}
-                      {q > 0 && <span className="block text-xs font-medium text-brand-300 sm:hidden">× {fmtNum(q)}</span>}
+                    <span className="flex flex-1 flex-col p-2.5 sm:p-3">
+                      <span className="line-clamp-2 text-sm font-medium text-white">{p.nombre_producto}</span>
+                      <span className="num mt-0.5 block truncate text-[11px] text-slate-500">{p.sku} · stock {fmtNum(p.stock)}</span>
+                      <span className="num mt-auto block pt-1.5 font-semibold text-white sm:text-lg">{fmtMoney(p.precio)}</span>
                     </span>
                   </button>
-                  {q > 0 && <div className="mt-3 hidden sm:block"><QtyStepper value={q} max={p.stock} onChange={(v) => setCart({ ...cart, [p.id]: v })} label={`Cantidad ${p.nombre_producto}`} /></div>}
+                  {q > 0 && <div className="hidden px-3 pb-3 sm:block"><QtyStepper value={q} max={p.stock} onChange={(v) => setCart({ ...cart, [p.id]: v })} label={`Cantidad ${p.nombre_producto}`} /></div>}
                 </li>
               );
             })}
