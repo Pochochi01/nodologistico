@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { parse } from 'csv-parse/sync';
 import { HttpError } from '../utils/http.js';
 import { cleanText, normKey, slugify } from '../utils/text.js';
+import { isXlsx, parseXlsx } from './xlsx.js';
 
 /**
  * Importación masiva de artículos desde CSV (Código, Artículo, Categoría, Proveedor, Precio).
@@ -45,20 +46,36 @@ export function parseCsv(buffer) {
   } catch (e) {
     throw new HttpError(400, `CSV ilegible: ${e.message}`);
   }
-  if (!records.length) throw new HttpError(400, 'El archivo está vacío');
-  const header = records[0].record.map((h) => COLUMNS[normKey(h)] || null);
+  return { rows: mapRecords(records.map(({ record, info }) => ({ line: info.lines, record }))), delimiter };
+}
+
+/**
+ * Header → columns (Código, Artículo, Categoría, Proveedor, Precio; any order, accents/case ignored) and data rows
+ * { fila, codigo, articulo, categoria, proveedor, precio }. Shared by CSV and Excel. Records: [{ line, record: [] }].
+ */
+export function mapRecords(records) {
+  // Excel sheets may start with blank rows: the header is the first non-empty row
+  const start = records.findIndex((r) => r.record.some((v) => cleanText(v)));
+  if (start < 0) throw new HttpError(400, 'El archivo está vacío');
+  const header = records[start].record.map((h) => COLUMNS[normKey(h)] || null);
   const missing = Object.values(COLUMNS).filter((c) => !header.includes(c));
   if (missing.length) throw new HttpError(400, `Faltan columnas en el encabezado: ${missing.join(', ')}. Esperadas: Código, Artículo, Categoría, Proveedor, Precio`);
   const rows = [];
-  for (const { record, info } of records.slice(1)) {
+  for (const { record, line } of records.slice(start + 1)) {
     if (record.every((v) => !cleanText(v))) continue;
-    const row = { fila: info.lines };
+    const row = { fila: line };
     header.forEach((col, i) => { if (col) row[col] = record[i] ?? ''; });
     rows.push(row);
   }
   if (!rows.length) throw new HttpError(400, 'El archivo no tiene filas de datos');
   if (rows.length > IMPORT_LIMITS.maxRows) throw new HttpError(413, `Máximo ${IMPORT_LIMITS.maxRows} filas por archivo (tiene ${rows.length})`);
-  return { rows, delimiter };
+  return rows;
+}
+
+/** CSV or Excel (.xlsx), detected by content (an .xlsx is a zip), not by the file name. */
+export function parseFile(buffer) {
+  if (isXlsx(buffer)) return { rows: mapRecords(parseXlsx(buffer)), formato: 'xlsx' };
+  return { ...parseCsv(buffer), formato: 'csv' };
 }
 
 /**
@@ -267,7 +284,7 @@ export function targetInfo(target) {
   };
 }
 
-async function inChunks(arr, fn) {
+export async function inChunks(arr, fn) {
   for (let i = 0; i < arr.length; i += CHUNK) await fn(arr.slice(i, i + CHUNK));
 }
 

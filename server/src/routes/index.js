@@ -106,6 +106,7 @@ t.delete('/products/:id/images/:imageId', staff, requirePerm('productos.gestiona
 const imp = [staff, requirePerm('productos.importar'), ah(productImport.requireEnabled)];
 t.get('/product-import/config', ...imp, ah(productImport.config));
 t.get('/product-import/history', ...imp, ah(productImport.history));
+t.get('/product-import/:id', ...imp, ah(productImport.detail));
 t.post('/product-import/preview', ...imp, productImport.upload, ah(productImport.preview));
 t.post('/product-import/confirm', ...imp, productImport.upload, ah(productImport.confirm));
 

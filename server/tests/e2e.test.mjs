@@ -1183,6 +1183,114 @@ test('Importación CSV: proveedor creado sin CUIT se completa desde la edición'
   await assert.rejects(db.query("INSERT INTO providers (complex_id, razon_social, cuit, pendiente_datos) VALUES (?, 'X', NULL, 0)", [gp.id]), /ck_providers_cuit_pendiente|[Cc]heck constraint/);
 });
 
+// ------------------------------------------------------------ Importar artículos → modo "Actualizar precios" (migración 025)
+
+const { makeXlsx } = await import('./xlsxWriter.mjs');
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/** Products of the enabled test complex with category, provider and current price (list of the import). */
+const gpPriced = async () => (await db.query(
+  `SELECT p.id, p.sku, p.nombre_producto, p.costo_base, p.category_id, c.nombre AS categoria, MIN(v.razon_social) AS proveedor, MAX(pp.precio) AS precio
+     FROM products p JOIN categories c ON c.id = p.category_id
+     JOIN product_providers r ON r.product_id = p.id JOIN providers v ON v.id = r.provider_id
+     JOIN product_prices pp ON pp.product_id = p.id
+    WHERE p.complex_id = ? GROUP BY p.id ORDER BY p.id`, [gp.id]))[0];
+
+test('Importación de precios: vista previa (no escribe), 5 estados, confirmación solo cambia el precio, auditoría e historial', async () => {
+  const [a, b] = await gpPriced();
+  assert.ok(a && b, 'el complejo de prueba tiene artículos con categoría, proveedor y precio');
+  const antes = await gpCounts(gp.id);
+  const prodAntes = await one('SELECT nombre_producto, category_id, costo_base, sku FROM products WHERE id = ?', [a.id]);
+  const nuevo = Number(a.precio) + 111;
+  const csv = [
+    'Categoría;Proveedor;Código;Artículo;Precio',
+    `  ${a.categoria.toLowerCase()} ;${a.proveedor};${a.sku.toLowerCase()};${a.nombre_producto};${String(nuevo).replace('.', ',')}`, // 1 → actualizar
+    `${b.categoria};${b.proveedor};${b.sku};${b.nombre_producto};${b.precio}`,                     // 2 → sin cambios
+    `${a.categoria};PROVEEDOR QUE NO ES;ZZ-NO-EXISTE;CUALQUIERA;500`,                               // 3 → no encontrado (código)
+    `OTRA CATEGORIA;${b.proveedor};${b.sku}X;${b.nombre_producto};500`,                              // 3 → no encontrado
+    `;${a.proveedor};${a.sku};${a.nombre_producto};500`,                                            // 4 → incompleto
+    `${a.categoria};${a.proveedor};${a.sku};${a.nombre_producto};999`,                               // error: repetido
+  ].join('\n');
+  const prev = await upload('/product-import/preview', 'gp', csv, { fields: { modo: 'PRECIOS' } });
+  assert.equal(prev.s, 200, JSON.stringify(prev.j));
+  assert.equal(prev.j.modo, 'PRECIOS');
+  assert.deepEqual(prev.j.resumen, { total: 6, coincidencias: 2, actualizar: 1, sin_cambios: 1, no_encontrados: 2, incompletos: 1, errores: 1 });
+  assert.deepEqual(prev.j.filas.map((f) => f.estado), ['ACTUALIZADO', 'SIN_CAMBIOS', 'NO_ENCONTRADO', 'NO_ENCONTRADO', 'INCOMPLETO', 'ERROR']);
+  assert.equal(Number((await one('SELECT MAX(precio) p FROM product_prices WHERE product_id = ?', [a.id])).p), Number(a.precio), 'la vista previa no escribe');
+
+  const r = await upload('/product-import/confirm', 'gp', csv, { fields: { modo: 'PRECIOS', sha256: prev.j.sha256 } });
+  assert.equal(r.s, 201, JSON.stringify(r.j));
+  assert.equal(r.j.resumen.actualizar, 1);
+  assert.equal(Number((await one('SELECT MAX(precio) p FROM product_prices WHERE product_id = ?', [a.id])).p), nuevo, 'precio actualizado');
+  assert.equal(Number((await one('SELECT MAX(precio) p FROM product_prices WHERE product_id = ?', [b.id])).p), Number(b.precio), 'sin cambios intacto');
+  assert.deepEqual(await one('SELECT nombre_producto, category_id, costo_base, sku FROM products WHERE id = ?', [a.id]), prodAntes, 'no toca otros campos');
+  assert.deepEqual(await gpCounts(gp.id), antes, 'no crea artículos, categorías, proveedores ni listas');
+  // audit + history + stored detail (export of a past import)
+  const au = await one("SELECT accion, user_id, valor_nuevo, detalle FROM audit_log WHERE entidad = 'product_import' AND entidad_id = ?", [r.j.id]);
+  assert.equal(au.accion, 'IMPORTACION_PRECIOS');
+  assert.equal(au.valor_nuevo.actualizar, 1);
+  assert.equal(au.detalle.import_id, r.j.id);
+  assert.equal(au.detalle.archivo, 'articulos.csv');
+  const h = (await call('GET', '/product-import/history', 'gp')).j[0];
+  assert.equal(h.id, r.j.id); assert.equal(h.modo, 'PRECIOS'); assert.equal(h.actualizados, 1); assert.equal(h.no_encontrados, 2); assert.equal(h.incompletos, 1);
+  assert.equal(Boolean(h.tiene_detalle), true);
+  const d = (await call('GET', `/product-import/${r.j.id}`, 'gp')).j;
+  assert.equal(d.filas.length, 6); assert.equal(d.filas[0].precio_nuevo, nuevo); assert.equal(d.usuario, 'Admin GP');
+  assert.equal((await call('GET', `/product-import/${r.j.id}`, 'adm')).s, 404, 'otro complejo no la ve');
+  // re-confirming the same file: nothing left to update
+  assert.equal((await upload('/product-import/confirm', 'gp', csv, { fields: { modo: 'PRECIOS' } })).s, 400);
+  // the article mode keeps working with the same endpoints (default mode)
+  assert.equal((await upload('/product-import/preview', 'gp', CSV1)).j.modo, 'ARTICULOS');
+});
+
+test('Importación de precios desde Excel (.xlsx)', async () => {
+  const [a] = await gpPriced();
+  const nuevo = Number(a.precio) + 50;
+  const xlsx = makeXlsx([['CODIGO', 'ARTICULO', 'CATEGORIA', 'PROVEEDOR', 'PRECIO'], [a.sku, a.nombre_producto, a.categoria, a.proveedor, nuevo]]);
+  const prev = await upload('/product-import/preview', 'gp', xlsx, { name: 'precios.xlsx', type: XLSX_TYPE, fields: { modo: 'PRECIOS' } });
+  assert.equal(prev.s, 200, JSON.stringify(prev.j));
+  assert.equal(prev.j.filas[0].estado, 'ACTUALIZADO');
+  const r = await upload('/product-import/confirm', 'gp', xlsx, { name: 'precios.xlsx', type: XLSX_TYPE, fields: { modo: 'PRECIOS', sha256: prev.j.sha256 } });
+  assert.equal(r.s, 201);
+  assert.equal(Number((await one('SELECT MAX(precio) p FROM product_prices WHERE product_id = ?', [a.id])).p), nuevo);
+  assert.equal((await upload('/product-import/preview', 'gp', Buffer.from('PK\u0003\u0004basura'), { name: 'x.xlsx', type: XLSX_TYPE, fields: { modo: 'PRECIOS' } })).s, 400, 'xlsx dañado');
+});
+
+test('Importación de precios: 10.000 artículos (vista previa + confirmación por lotes)', async () => {
+  const N = 10000;
+  const tag = `P${Date.now() % 1e6}`;
+  const [[cat]] = await db.query('SELECT id, nombre FROM categories WHERE complex_id = ? ORDER BY id LIMIT 1', [gp.id]);
+  const [[prov]] = await db.query('SELECT id, razon_social FROM providers WHERE complex_id = ? ORDER BY id LIMIT 1', [gp.id]);
+  const [[list]] = await db.query('SELECT id FROM price_lists WHERE complex_id = ? AND es_base = 1 LIMIT 1', [gp.id]);
+  const skus = Array.from({ length: N }, (_, i) => `${tag}-${i}`);
+  for (let i = 0; i < N; i += 2000) {
+    const part = skus.slice(i, i + 2000);
+    await db.query('INSERT INTO products (complex_id, sku, nombre_producto, costo_base, unidad_medida, alicuota_iva, category_id) VALUES ?',
+      [part.map((s) => [gp.id, s, `ARTICULO ${s}`, 0, 'UN', 21, cat.id])]);
+  }
+  const [ids] = await db.query('SELECT id, sku FROM products WHERE complex_id = ? AND sku LIKE ?', [gp.id, `${tag}-%`]);
+  for (let i = 0; i < ids.length; i += 2000) {
+    const part = ids.slice(i, i + 2000);
+    await db.query('INSERT INTO product_providers (product_id, provider_id) VALUES ?', [part.map((p) => [p.id, prov.id])]);
+    await db.query('INSERT INTO product_prices (price_list_id, product_id, precio) VALUES ?', [part.map((p) => [list.id, p.id, 100])]);
+  }
+  // 2/3 change the price, 1/3 keep it
+  const csv = ['Categoria,Proveedor,Codigo,Articulo,Precio', ...skus.map((s, i) => `${cat.nombre},${prov.razon_social},${s},ARTICULO ${s},${i % 3 ? 150 : 100}`)].join('\n');
+  let t0 = Date.now();
+  const prev = await upload('/product-import/preview', 'gp', csv, { fields: { modo: 'PRECIOS' } });
+  const tPrev = Date.now() - t0;
+  assert.equal(prev.s, 200, JSON.stringify(prev.j)?.slice(0, 300));
+  assert.equal(prev.j.resumen.actualizar, 6666);
+  assert.equal(prev.j.resumen.sin_cambios, 3334);
+  t0 = Date.now();
+  const r = await upload('/product-import/confirm', 'gp', csv, { fields: { modo: 'PRECIOS', sha256: prev.j.sha256 } });
+  const tConf = Date.now() - t0;
+  assert.equal(r.s, 201);
+  const n150 = await one('SELECT COUNT(*) n FROM product_prices pp JOIN products p ON p.id = pp.product_id WHERE p.sku LIKE ? AND pp.precio = 150', [`${tag}-%`]);
+  assert.equal(Number(n150.n), 6666);
+  console.log(`# precios 10.000 filas: vista previa ${tPrev} ms · confirmación ${tConf} ms`);
+  assert.ok(tPrev < 15000 && tConf < 30000, `${tPrev} / ${tConf} ms`);
+});
+
 test('invariante del libro: Σ movimientos = stock en cada ubicación', async () => {
   const lots = await one(`SELECT COUNT(*) c FROM inventory_batches b
     LEFT JOIN (SELECT batch_id, SUM(cantidad) s FROM stock_movements WHERE point_of_sale_id IS NULL GROUP BY batch_id) m ON m.batch_id = b.id
