@@ -6,6 +6,9 @@ import { cleanText } from '../utils/text.js';
 import { createBaseList, resolvePriceTarget } from '../services/productImport.js';
 import { MAX_IMAGES_PER_PRODUCT } from '../services/media.js';
 import * as images from '../services/productImages.js';
+import * as productDelete from '../services/productDelete.js';
+import { parseInitialStock, registerInitialStock } from '../services/initialStock.js';
+import { can, logDenied } from '../middleware/permissions.js';
 import { productFilters, searchProducts, suggestProducts } from '../services/productSearch.js';
 
 /** VAT rates allowed by the schema (ck_products_iva). */
@@ -112,23 +115,50 @@ async function assertCategory(conn, complexId, categoryId) {
   if (!c) throw new HttpError(404, 'Categoría no encontrada');
 }
 
+/** Provider for a new product: must exist in the complex and be active (same rule as Reception). */
+async function assertProvider(conn, complexId, providerId) {
+  const [[p]] = await conn.query('SELECT id, razon_social, estado FROM providers WHERE id = ? AND complex_id = ? AND deleted_at IS NULL', [providerId, complexId]);
+  if (!p) throw new HttpError(404, 'Proveedor no encontrado');
+  if (p.estado !== 'ACTIVO') throw new HttpError(422, 'El proveedor está inactivo: reactívelo o elija otro');
+  return p;
+}
+
+/**
+ * POST /products. Optional, in the same transaction:
+ *   provider_id    → product_providers (the provider must exist: created beforehand from the form if needed)
+ *   stock_inicial  → initial depot stock in location_id (services/initialStock.js; permission inventario.gestionar)
+ */
 export async function create(req, res) {
   requireFields(req.body, ['sku', 'nombre_producto', 'costo_base']);
   const vals = { sku: String(req.body.sku).trim().toUpperCase(), nombre_producto: req.body.nombre_producto, costo_base: req.body.costo_base, unidad_medida: req.body.unidad_medida || 'UN',
     ...extraFields(req.body) };
+  const providerId = req.body.provider_id ? Number(req.body.provider_id) : null;
+  const stockInicial = parseInitialStock(req.body.stock_inicial);
+  if (stockInicial > 0 && !can(req.user, 'inventario.gestionar')) {
+    logDenied(req, ['inventario.gestionar']);
+    throw new HttpError(403, 'No tiene permiso para registrar stock (inventario.gestionar)');
+  }
+  if (stockInicial > 0 && !req.body.location_id) throw new HttpError(400, 'Seleccione la ubicación inicial para el stock');
+  let stock = null;
   const id = await withTransaction(async (conn) => {
     await assertCategory(conn, req.complexId, vals.category_id);
+    const prov = providerId ? await assertProvider(conn, req.complexId, providerId) : null;
     const [r] = await conn.query(
       `INSERT INTO products (complex_id, sku, nombre_producto, costo_base, unidad_medida, descripcion, marca, observaciones, alicuota_iva, utilidad, category_id)
        VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
       [req.complexId, vals.sku, vals.nombre_producto, vals.costo_base, vals.unidad_medida, vals.descripcion, vals.marca, vals.observaciones,
         vals.alicuota_iva, vals.utilidad, vals.category_id]);
-    await audit(conn, req, { entidad: 'product', entidadId: r.insertId, accion: 'CREACION', valorNuevo: vals });
+    if (prov) await conn.query('INSERT INTO product_providers (product_id, provider_id) VALUES (?,?)', [r.insertId, prov.id]);
+    await audit(conn, req, { entidad: 'product', entidadId: r.insertId, accion: 'CREACION',
+      valorNuevo: { ...vals, proveedor: prov ? { id: prov.id, razon_social: prov.razon_social } : null } });
     await savePrice(conn, req, r.insertId, req.body.precio_venta);
+    stock = await registerInitialStock(conn, { complexId: req.complexId, userId: req.user.id },
+      { productId: r.insertId, cantidad: stockInicial, locationId: req.body.location_id });
+    if (stock) await audit(conn, req, { entidad: 'product', entidadId: r.insertId, accion: 'STOCK_INICIAL', valorNuevo: stock });
     return r.insertId;
   });
   invalidate(`complex:${req.complexId}:`);
-  res.status(201).json({ id });
+  res.status(201).json({ id, stock_inicial: stock });
 }
 
 export async function update(req, res) {
@@ -152,6 +182,29 @@ export async function update(req, res) {
   });
   invalidate(`complex:${req.complexId}:`);
   res.json({ ok: true });
+}
+
+/** PATCH /products/:id/estado { activo } — activate / deactivate only (the alternative when it cannot be deleted). */
+export async function setActive(req, res) {
+  if (typeof req.body?.activo !== 'boolean') throw new HttpError(400, 'Indique activo: true o false');
+  await withTransaction(async (conn) => {
+    const [[before]] = await conn.query('SELECT id, activo FROM products WHERE id = ? AND complex_id = ? FOR UPDATE', [req.params.id, req.complexId]);
+    if (!before) throw new HttpError(404, 'Producto no encontrado');
+    await conn.query('UPDATE products SET activo = ? WHERE id = ?', [Number(req.body.activo), before.id]);
+    await auditChange(conn, req, { entidad: 'product', entidadId: before.id, accion: req.body.activo ? 'ACTIVACION' : 'DESACTIVACION', before, after: { activo: Number(req.body.activo) } });
+  });
+  invalidate(`complex:${req.complexId}:`);
+  res.json({ ok: true, activo: req.body.activo });
+}
+
+/** GET /products/:id/delete-check — can it be deleted? (history references, if any) */
+export async function deleteCheck(req, res) {
+  res.json(await productDelete.deleteCheck(req.complexId, req.params.id));
+}
+
+/** DELETE /products/:id — permanent deletion, only without history (409 PRODUCT_HAS_HISTORY otherwise). */
+export async function remove(req, res) {
+  res.json({ ok: true, ...(await productDelete.deleteProduct(req, req.params.id)) });
 }
 
 // ------------------------------------------------------------------ images (advanced edit)

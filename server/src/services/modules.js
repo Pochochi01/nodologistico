@@ -80,6 +80,7 @@ export const ACTIONS = {
   'transfers.close': T, 'transfers.cancel': T, 'transfers.receive': T, 'deposito.stock.consultar': T,
   'reingresos.ver': ['transferencias', 'pv-pedidos'], 'reingresos.crear': ['transferencias', 'pv-pedidos'], 'reingresos.motivos': ['transferencias'],
   'pos.manage': ['puntos-venta'], 'pos.stock.levels': ['puntos-venta', 'pv-stock'],
+  'productos.eliminar': ['productos'],
 };
 const STAFF_SCOPES = ['ADMIN_COMPLEJO', 'OPERARIO', 'PUNTO_VENTA'];
 const byKey = new Map(MODULES.map((m) => [m.key, m]));

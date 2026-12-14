@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useApi } from '../../hooks/useApi';
@@ -8,6 +8,10 @@ import { Badge, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Spinner, Tab
 import { fmtDate, fmtMoney, fmtNum } from '../../utils/format';
 import { optimizeImage } from '../../utils/imageOptimize';
 import SafeImage from '../../components/SafeImage';
+import DeleteProductModal from '../../components/DeleteProductModal';
+import { useAuth } from '../../context/AuthContext';
+import SearchSelect from '../../components/SearchSelect';
+import { CategoryQuickModal, LocationQuickModal, ProviderQuickModal } from '../../components/QuickCreateModals';
 
 const IVAS = [0, 2.5, 5, 10.5, 21, 27];
 const PAGE_SIZE = 50;
@@ -36,6 +40,13 @@ export default function Products() {
   const { data, loading, error, reload } = useApi('/products/search', { params: { ...filterParams, page: f.pagina, limit: PAGE_SIZE } });
   const opts = useApi('/products/filters', { params: filterParams });
   const [editing, setEditing] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const { can } = useAuth();
+  const canDelete = can('productos.eliminar');
+  const delBtn = (p, cls) => canDelete && (
+    <button type="button" className={`btn-ghost text-rose-300 hover:bg-rose-500/10 hover:text-rose-200 ${cls}`} onClick={() => setDeleting(p)}
+      aria-label={`Eliminar ${p.nombre_producto}`} title="Eliminar"><Icon name="trash" className="h-4 w-4" /></button>
+  );
 
   /** Updates URL params; any filter change goes back to page 1 (pagination is kept otherwise). */
   const update = (changes) => {
@@ -115,7 +126,10 @@ export default function Products() {
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-2">
                   {!p.activo && <Badge>Inactivo</Badge>}
-                  <button className="btn-ghost min-h-[40px] px-3 text-xs" onClick={() => setEditing(p)}>Editar</button>
+                  <div className="flex gap-1.5">
+                    {delBtn(p, 'min-h-[40px] min-w-[40px] px-0')}
+                    <button className="btn-ghost min-h-[40px] px-3 text-xs" onClick={() => setEditing(p)}>Editar</button>
+                  </div>
                 </div>
               </li>
             ))}
@@ -136,7 +150,7 @@ export default function Products() {
                     <td className="num text-right">{p.stock_total <= 0 ? <Badge tone="rose">Sin stock</Badge> : fmtNum(p.stock_total)}</td>
                     <td>{fmtDate(p.proximo_vencimiento)}</td>
                     <td><Badge tone={p.activo ? 'emerald' : 'slate'}>{p.activo ? 'Activo' : 'Inactivo'}</Badge></td>
-                    <td className="text-right"><button className="btn-ghost min-h-[36px] px-3 text-xs" onClick={() => setEditing(p)}>Editar</button></td>
+                    <td className="text-right"><div className="flex justify-end gap-1.5"><button className="btn-ghost min-h-[36px] px-3 text-xs" onClick={() => setEditing(p)}>Editar</button>{delBtn(p, 'min-h-[36px] min-w-[36px] px-0')}</div></td>
                   </tr>
                 ))}
               </tbody>
@@ -152,6 +166,8 @@ export default function Products() {
         </div>
       )}
       {/* Saving reloads the SAME page with the same filters (they are in the URL) and refreshes the filter counts */}
+      {/* Deleting reloads the same page and the filter counts (no full page reload) */}
+      {deleting && <DeleteProductModal product={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); reload(); opts.reload(); }} />}
       {editing && <ProductEditor productId={editing.id} onClose={() => setEditing(null)} onSaved={() => { reload(); opts.reload(); }} />}
     </>
   );
@@ -239,13 +255,19 @@ function ProductEditor({ productId, onClose, onSaved }) {
   const detail = useApi(id ? `/products/${id}` : null, { skip: !id });
   const [tab, setTab] = useState('datos');
   const loaded = !id || detail.data;
+  // Avoid losing a half-filled new product: closing (X, backdrop, Escape) asks first if something was typed
+  const dirty = useRef(false);
+  const close = useCallback(() => {
+    if (dirty.current && !window.confirm('Hay datos sin guardar en el producto. ¿Descartarlos?')) return;
+    onClose();
+  }, [onClose]);
   return (
-    <Modal open onClose={onClose} title={id ? `Editar producto${detail.data ? ` · ${detail.data.sku}` : ''}` : 'Nuevo producto'} wide>
+    <Modal open onClose={close} title={id ? `Editar producto${detail.data ? ` · ${detail.data.sku}` : ''}` : 'Nuevo producto'} wide>
       <Tabs value={tab} onChange={setTab} tabs={[{ key: 'datos', label: 'Datos y precios' }, { key: 'imagenes', label: `Imágenes${detail.data ? ` (${detail.data.imagenes.length})` : ''}` }]} />
       <div className="mt-4">
         {!loaded ? <Loading /> : tab === 'datos' ? (
-          <ProductDataForm key={id || 'nuevo'} product={detail.data} categorias={detail.data?.categorias}
-            onSaved={async (newId) => { onSaved(); if (!id) { setId(newId); setTab('imagenes'); } else { await detail.reload(); } }} />
+          <ProductDataForm key={id || 'nuevo'} product={detail.data} onDirty={(v) => { dirty.current = v; }}
+            onSaved={async (newId) => { dirty.current = false; onSaved(); if (!id) { setId(newId); setTab('imagenes'); } else { await detail.reload(); } }} />
         ) : id ? (
           <ImagesEditor product={detail.data} onChanged={async () => { await detail.reload(); onSaved(); }} />
         ) : <Empty icon="box" title="Guarde el producto primero">Las imágenes se cargan una vez creado el producto.</Empty>}
@@ -254,31 +276,88 @@ function ProductEditor({ productId, onClose, onSaved }) {
   );
 }
 
-function ProductDataForm({ product, categorias, onSaved }) {
+const MAX_INITIAL_STOCK = 1_000_000;
+const provLabel = (p) => p.razon_social;
+const provSub = (p) => [p.contacto, p.cuit ? `CUIT ${p.cuit}` : 'CUIT pendiente', p.telefono].filter(Boolean).join(' · ');
+const provFields = (p) => [p.razon_social, p.contacto, p.cuit, p.telefono];
+const catLabel = (c) => c.nombre;
+const catFields = (c) => [c.nombre];
+const locLabel = (l) => `${l.codigo}${l.descripcion ? ` · ${l.descripcion}` : ''}`;
+const locSub = (l) => `Pasillo ${l.pasillo} · Módulo ${l.modulo} · Nivel ${l.nivel} · Posición ${l.posicion} · ${l.estado === 'OCUPADA' ? `ocupada ${fmtNum(l.ocupado)}${l.capacidad ? `/${fmtNum(l.capacidad)}` : ''}` : 'libre'}${l.producto_slot ? ` · dedicada a ${l.producto_slot}` : ''}`;
+const locFields = (l) => [l.codigo, l.descripcion, `pasillo ${l.pasillo}`, `modulo ${l.modulo}`, `nivel ${l.nivel}`, l.producto_slot];
+
+/**
+ * Product data form. Category: searchable select over GET /categories with quick creation. On a NEW product also:
+ * provider (GET /providers?activos=1, quick creation via POST /providers) and initial stock + location
+ * (GET /locations, quick creation via POST /locations). Every quick creation opens a stacked modal OUTSIDE this
+ * <form>, so what was typed is kept. The server creates product, provider link and initial stock in ONE transaction.
+ * Actions are shown only with their permission; the server checks them again.
+ */
+function ProductDataForm({ product, onSaved, onDirty }) {
   const isNew = !product;
+  const { can } = useAuth();
+  const canStock = isNew && can('inventario.gestionar');
+  const cats = useApi('/categories');
+  const provs = useApi('/providers', { params: { activos: '1' }, skip: !isNew });
+  const locs = useApi('/locations', { skip: !canStock });
   const [f, setF] = useState(() => ({
     sku: '', nombre_producto: '', costo_base: '', unidad_medida: 'UN', activo: 1, alicuota_iva: 21, utilidad: 0,
     marca: '', descripcion: '', observaciones: '', category_id: '', ...(product || {}),
-    precio_venta: product?.precio_venta ?? '',
+    precio_venta: product?.precio_venta ?? '', provider_id: '', stock_inicial: '0', location_id: '',
   }));
+  const [quick, setQuick] = useState(null); // { kind: 'provider' | 'category' | 'location', text }
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
+  const [touched, setTouched] = useState(false);
   const toast = useToast();
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? Number(e.target.checked) : e.target.value });
+  const patch = (changes) => { setF((prev) => ({ ...prev, ...changes })); onDirty?.(true); };
+  const set = (k) => (e) => patch({ [k]: e.target.type === 'checkbox' ? Number(e.target.checked) : e.target.value });
   const sug = suggested(f.costo_base, f.utilidad, f.alicuota_iva);
+  const stockN = Number(f.stock_inicial);
+  const stockError = f.stock_inicial === '' || (Number.isInteger(stockN) && stockN >= 0 && stockN <= MAX_INITIAL_STOCK) ? null
+    : `Ingrese un número entero entre 0 y ${fmtNum(MAX_INITIAL_STOCK)}`;
+  const needsLocation = canStock && stockN > 0 && !f.location_id;
+  const habilitadas = useMemo(() => (locs.data || []).filter((l) => l.estado_operativo === 'HABILITADA' && l.activo), [locs.data]);
+
   const submit = async (e) => {
-    e.preventDefault(); setBusy(true); setErr(null);
+    e.preventDefault(); setTouched(true);
+    if (stockError) { setErr(new Error(`Stock inicial: ${stockError}`)); return; }
+    if (needsLocation) { setErr(new Error('Seleccione la ubicación inicial: el stock se registra en una ubicación del depósito')); return; }
+    setBusy(true); setErr(null);
     try {
       const body = { ...f, category_id: f.category_id || null, precio_venta: f.precio_venta === '' ? undefined : f.precio_venta };
       delete body.imagenes; delete body.categorias; delete body.lista_precios; delete body.limites;
+      if (!isNew || !f.provider_id) delete body.provider_id;
+      if (!canStock || !(stockN > 0)) { delete body.stock_inicial; delete body.location_id; }
       let newId = product?.id;
-      if (isNew) newId = (await api.post('/products', body)).data.id; else await api.put(`/products/${product.id}`, body);
-      toast(isNew ? 'Producto creado: ahora puede cargar sus imágenes' : 'Producto actualizado'); onSaved(newId);
+      if (isNew) {
+        const { data } = await api.post('/products', body);
+        newId = data.id;
+        toast(data.stock_inicial ? `Producto creado con ${fmtNum(data.stock_inicial.cantidad)} u. en ${data.stock_inicial.ubicacion}: ahora puede cargar sus imágenes` : 'Producto creado: ahora puede cargar sus imágenes');
+      } else {
+        await api.put(`/products/${product.id}`, body);
+        toast('Producto actualizado');
+      }
+      onSaved(newId);
     } catch (e2) { setErr(e2); } finally { setBusy(false); }
   };
+
+  // Quick creations: the list is reloaded and the new record selected; the rest of the form is untouched
+  const created = {
+    provider: async (p) => { setQuick(null); await provs.reload(); patch({ provider_id: p.id }); },
+    category: async (c) => { setQuick(null); await cats.reload(); patch({ category_id: c.id }); },
+    location: async (codigo) => {
+      const { data } = await api.get('/locations');
+      const loc = data.find((l) => l.codigo === codigo);
+      await locs.reload();
+      setQuick(null);
+      if (loc) patch({ location_id: loc.id });
+    },
+  };
   return (
+    <>
     <form onSubmit={submit} className="space-y-5">
-      <section className="grid gap-4 sm:grid-cols-2">
+      <section className="grid gap-4 sm:grid-cols-2 [&>*]:min-w-0">
         <Field label="SKU"><input className="input num" required value={f.sku} onChange={set('sku')} /></Field>
         <Field label="Unidad de medida">
           <select className="input" value={f.unidad_medida} onChange={set('unidad_medida')}>
@@ -288,11 +367,18 @@ function ProductDataForm({ product, categorias, onSaved }) {
         <Field label="Nombre" className="sm:col-span-2"><input className="input" required value={f.nombre_producto} onChange={set('nombre_producto')} /></Field>
         <Field label="Marca"><input className="input" value={f.marca || ''} onChange={set('marca')} maxLength={80} /></Field>
         <Field label="Categoría">
-          <select className="input" value={f.category_id || ''} onChange={set('category_id')}>
-            <option value="">Sin categoría</option>
-            {categorias?.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-          </select>
+          <SearchSelect label="Categoría" items={cats.data} loading={cats.loading} value={f.category_id} onChange={(c) => patch({ category_id: c?.id || '' })}
+            getLabel={catLabel} getFields={catFields} placeholder="Buscar categoría…" emptyLabel="No hay categorías con ese nombre"
+            createLabel="Crear categoría" onCreate={can('productos.gestionar') || can('catalogo.gestionar') ? (text) => setQuick({ kind: 'category', text }) : undefined} />
         </Field>
+        {isNew && (
+          <Field label="Proveedor" className="sm:col-span-2">
+            <SearchSelect label="Proveedor" items={provs.data} loading={provs.loading} value={f.provider_id} onChange={(p) => patch({ provider_id: p?.id || '' })}
+              getLabel={provLabel} getSub={provSub} getFields={provFields} placeholder="Buscar por razón social, contacto, CUIT o teléfono…"
+              emptyLabel="No hay proveedores activos con esa búsqueda"
+              createLabel="Crear proveedor" onCreate={can('proveedores.gestionar') ? (text) => setQuick({ kind: 'provider', text }) : undefined} />
+          </Field>
+        )}
         <Field label="Descripción" className="sm:col-span-2"><textarea className="input min-h-[70px]" value={f.descripcion || ''} onChange={set('descripcion')} maxLength={500} /></Field>
         <Field label="Observaciones" className="sm:col-span-2"><input className="input" value={f.observaciones || ''} onChange={set('observaciones')} maxLength={500} /></Field>
       </section>
@@ -317,10 +403,36 @@ function ProductDataForm({ product, categorias, onSaved }) {
         {product?.lista_precios && <p className="mt-2 text-xs text-slate-500">El precio de venta se guarda en la lista vigente «{product.lista_precios.nombre}» (la que usa el canal minorista y el POS).</p>}
       </section>
 
+      {canStock && (
+        <section className="rounded-2xl border border-white/[0.07] p-4">
+          <h3 className="font-semibold text-white">Stock inicial</h3>
+          <p className="mb-3 text-xs text-slate-400">Opcional. Ingresa al depósito con un movimiento de ajuste «Alta inicial de producto» en la ubicación elegida (lote STOCK-INICIAL).</p>
+          <div className="grid gap-4 sm:grid-cols-[160px_minmax(0,1fr)] [&>*]:min-w-0">
+            <Field label="Stock inicial (unidades)">
+              <input className={`input num ${touched && stockError ? 'border-rose-400/50' : ''}`} type="number" inputMode="numeric" step="1" min="0" max={MAX_INITIAL_STOCK}
+                value={f.stock_inicial} onChange={set('stock_inicial')} onKeyDown={(e) => ['-', '+', 'e', 'E', '.', ','].includes(e.key) && e.preventDefault()} aria-invalid={Boolean(stockError)} />
+              {stockError && <span className="mt-1 block text-xs text-rose-300">{stockError}</span>}
+            </Field>
+            <Field label={`Ubicación inicial${stockN > 0 ? ' *' : ''}`}>
+              <SearchSelect label="Ubicación inicial" items={habilitadas} loading={locs.loading} value={f.location_id} onChange={(l) => patch({ location_id: l?.id || '' })}
+                getLabel={locLabel} getSub={locSub} getFields={locFields} placeholder="Buscar ubicación: A-01-02, pasillo A, descripción…"
+                emptyLabel="No hay ubicaciones habilitadas con esa búsqueda" invalid={touched && needsLocation}
+                createLabel="Crear ubicación" onCreate={can('racks.gestionar') ? () => setQuick({ kind: 'location' }) : undefined} />
+              {touched && needsLocation && <span className="mt-1 block text-xs text-rose-300">Obligatoria cuando hay stock inicial</span>}
+            </Field>
+          </div>
+        </section>
+      )}
+
       {!isNew && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-brand-400" checked={Boolean(f.activo)} onChange={set('activo')} />Activo (visible en catálogo)</label>}
       <ErrorBox error={err} />
       <button className="btn-primary w-full" disabled={busy}>{busy ? <Spinner /> : 'Guardar'}</button>
     </form>
+    {/* Quick creations: outside the <form> (no nested forms), stacked over the product modal */}
+    {quick?.kind === 'provider' && <ProviderQuickModal initial={quick.text} onClose={() => setQuick(null)} onCreated={created.provider} />}
+    {quick?.kind === 'category' && <CategoryQuickModal initial={quick.text} onClose={() => setQuick(null)} onCreated={created.category} />}
+    {quick?.kind === 'location' && <LocationQuickModal onClose={() => setQuick(null)} onCreated={created.location} />}
+    </>
   );
 }
 

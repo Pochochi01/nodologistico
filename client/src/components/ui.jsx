@@ -112,13 +112,22 @@ export function ErrorBox({ error }) {
  *  - `subtitle`: contexto que no debe perderse al hacer scroll (p. ej. el destino de una transferencia).
  *  - `full`: en móvil ocupa toda la altura visible (formularios de carga continua).
  */
+const MODAL_STACK = [];
 export function Modal({ open, onClose, title, subtitle, children, footer, wide = false, full = false }) {
   useEffect(() => {
     if (!open) return undefined;
-    const onKey = (e) => e.key === 'Escape' && onClose();
+    // Stacked modals (e.g. quick "create provider" over "new product"): Escape closes only the top one, and the page
+    // scroll is unlocked only when the last one closes — the modal underneath keeps its data.
+    const token = {};
+    MODAL_STACK.push(token);
+    const onKey = (e) => e.key === 'Escape' && MODAL_STACK[MODAL_STACK.length - 1] === token && onClose();
     window.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
-    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = ''; };
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      MODAL_STACK.splice(MODAL_STACK.indexOf(token), 1);
+      if (!MODAL_STACK.length) document.body.style.overflow = '';
+    };
   }, [open, onClose]);
   if (!open) return null;
   return (

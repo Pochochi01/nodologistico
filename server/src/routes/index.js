@@ -94,8 +94,16 @@ t.get('/products', staff, ah(products.list));
 t.get('/products/search', staff, requirePerm('productos.gestionar'), ah(products.search));
 t.get('/products/filters', staff, requirePerm('productos.gestionar'), ah(products.filters));
 t.get('/products/suggest', staff, requirePerm('productos.gestionar'), ah(products.suggest));
+// Categories for the product form (search + quick creation): same handlers as the digital catalog, allowed to whoever
+// manages products too
+t.get('/categories', staff, requirePerm('productos.gestionar', 'catalogo.gestionar'), ah(catalogAdmin.listCategories));
+t.post('/categories', staff, requirePerm('productos.gestionar', 'catalogo.gestionar'), ah(catalogAdmin.createCategory));
 t.post('/products', staff, requirePerm('productos.gestionar'), ah(products.create));
 t.put('/products/:id', staff, requirePerm('productos.gestionar'), ah(products.update));
+t.patch('/products/:id/estado', staff, requirePerm('productos.gestionar'), ah(products.setActive));
+// Permanent deletion: own permission (irreversible); the backend checks it and the product history on every call
+t.get('/products/:id/delete-check', staff, requirePerm('productos.eliminar'), ah(products.deleteCheck));
+t.delete('/products/:id', staff, requirePerm('productos.eliminar'), ah(products.remove));
 // Advanced product edit: main image + secondaries (limits in .env; physical deletion of the files)
 t.get('/products/:id', staff, requirePerm('productos.gestionar'), ah(products.detail));
 t.post('/products/:id/images', staff, requirePerm('productos.gestionar'), handleUpload, ah(products.uploadImage));

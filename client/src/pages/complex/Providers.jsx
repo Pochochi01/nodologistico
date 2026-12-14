@@ -126,7 +126,7 @@ function PurgeProvider({ provider: p, onClose, onDeactivate, onDone }) {
 
 function ProviderForm({ provider, onClose, onSaved }) {
   const isNew = !provider.id;
-  const [f, setF] = useState({ razon_social: '', cuit: '', contacto: '', ...provider, telefono: phoneLocal(provider.telefono) });
+  const [f, setF] = useState({ razon_social: '', cuit: '', contacto: '', email: '', direccion: '', observaciones: '', ...provider, telefono: phoneLocal(provider.telefono) });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const [touched, setTouched] = useState(false);
@@ -138,7 +138,8 @@ function ProviderForm({ provider, onClose, onSaved }) {
     if (telErr) return;
     setBusy(true);
     try {
-      const body = { razon_social: f.razon_social, cuit: f.cuit, contacto: f.contacto, telefono: phoneDigits(f.telefono) || null };
+      const body = { razon_social: f.razon_social, cuit: f.cuit, contacto: f.contacto, telefono: phoneDigits(f.telefono) || null,
+        email: f.email || '', direccion: f.direccion || '', observaciones: f.observaciones || '' };
       if (isNew) await api.post('/providers', body); else await api.put(`/providers/${f.id}`, body);
       toast('Proveedor guardado'); onSaved();
     } catch (e2) { setErr(e2); } finally { setBusy(false); }
@@ -147,7 +148,7 @@ function ProviderForm({ provider, onClose, onSaved }) {
     <Modal open onClose={onClose} title={isNew ? 'Nuevo proveedor' : 'Editar proveedor'}>
       <form onSubmit={submit} className="space-y-4">
         <Field label="Razón social"><input className="input" required value={f.razon_social} onChange={set('razon_social')} /></Field>
-        {f.pendiente_datos ? <p className="rounded-xl border border-amber-400/30 bg-amber-400/[0.06] px-3 py-2 text-xs text-amber-200">Proveedor creado por importación de artículos: complete el CUIT para dejarlo al día.</p> : null}
+        {f.pendiente_datos ? <p className="rounded-xl border border-amber-400/30 bg-amber-400/[0.06] px-3 py-2 text-xs text-amber-200">Proveedor creado sin CUIT (importación o alta rápida desde Productos): complete el CUIT para dejarlo al día.</p> : null}
         <Field label="CUIT / RIF"><input className="input num" required value={f.cuit || ''} onChange={set('cuit')} /></Field>
         <Field label="Teléfono">
           {/* The +549 prefix is outside the input: it cannot be deleted or edited */}
@@ -163,6 +164,9 @@ function ProviderForm({ provider, onClose, onSaved }) {
             : <p className="mt-1 text-xs text-slate-500">Código de área sin 0 + número sin 15 (10 dígitos). Opcional.</p>}
         </Field>
         <Field label="Contacto"><input className="input" value={f.contacto || ''} onChange={set('contacto')} /></Field>
+        <Field label="Email"><input className="input" type="email" inputMode="email" value={f.email || ''} onChange={set('email')} maxLength={160} /></Field>
+        <Field label="Dirección"><input className="input" value={f.direccion || ''} onChange={set('direccion')} maxLength={200} /></Field>
+        <Field label="Observaciones"><input className="input" value={f.observaciones || ''} onChange={set('observaciones')} maxLength={500} /></Field>
         <ErrorBox error={err} />
         <button className="btn-primary w-full" disabled={busy}>{busy ? <Spinner /> : 'Guardar'}</button>
       </form>

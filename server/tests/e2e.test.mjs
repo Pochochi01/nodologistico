@@ -1787,6 +1787,204 @@ test('Imagen de producto de punta a punta: alta → subida → URL servida por H
   assert.equal((await served(up.j.url)).s, 404);
 });
 
+// ------------------------------------------------------------ Productos: eliminación definitiva (migración 026)
+
+test('Eliminar producto: permiso propio, visible en /auth/me y validado por el backend', async () => {
+  assert.ok((await call('GET', '/auth/me', 'adm')).j.permisos.includes('productos.eliminar'), 'Administrador General lo tiene');
+  assert.ok(!(await call('GET', '/auth/me', 'op')).j.permisos.includes('productos.eliminar'), 'Encargado Depósito no');
+  const p = (await call('POST', '/products', 'adm', { sku: `DELP${Date.now() % 1e6}`, nombre_producto: 'Sin permiso', costo_base: 1 })).j;
+  assert.equal((await call('GET', `/products/${p.id}/delete-check`, 'op')).s, 403);
+  assert.equal((await call('DELETE', `/products/${p.id}`, 'op')).s, 403, 'el backend rechaza aunque se llame directo');
+  assert.equal((await call('DELETE', `/products/${p.id}`, 'gp')).s, 404, 'otro complejo: no lo ve');
+  assert.ok(await one('SELECT id FROM products WHERE id = ?', [p.id]), 'sigue existiendo');
+});
+
+test('Eliminar producto sin historial: borra el producto y su configuración, libera la ubicación, audita', async () => {
+  const sku = `DEL${Date.now() % 1e6}`;
+  const p = (await call('POST', '/products', 'adm', { sku, nombre_producto: 'Producto a eliminar', costo_base: 120, precio_venta: 999 })).j;
+  const img = await upImg(p.id, 'adm', await imgBuf(400, 400), { fields: { slot: 'principal' } });
+  assert.equal(img.s, 201);
+  const [[prov]] = await db.query('SELECT id FROM providers WHERE complex_id = 1 LIMIT 1');
+  await db.query('INSERT INTO product_providers (product_id, provider_id) VALUES (?,?)', [p.id, prov.id]);
+  const [[ch]] = await db.query('SELECT id FROM sales_channels WHERE complex_id = 1 LIMIT 1');
+  await db.query("INSERT INTO volume_discounts (sales_channel_id, product_id, cantidad_minima, tipo_descuento, valor_descuento) VALUES (?,?,10,'PORCENTAJE',5)", [ch.id, p.id]);
+  const [[pos]] = await db.query('SELECT id FROM points_of_sale WHERE complex_id = 1 LIMIT 1');
+  await db.query('INSERT INTO pos_stock (point_of_sale_id, product_id, asignado, stock_actual) VALUES (?,?,1,0)', [pos.id, p.id]);
+  const [[slot]] = await db.query('SELECT id FROM storage_locations WHERE complex_id = 1 AND product_id IS NULL LIMIT 1');
+  await db.query('UPDATE storage_locations SET product_id = ? WHERE id = ?', [p.id, slot.id]);
+
+  const chk = (await call('GET', `/products/${p.id}/delete-check`, 'adm')).j;
+  assert.deepEqual({ eliminable: chk.eliminable, referencias: chk.referencias }, { eliminable: true, referencias: [] });
+  const r = await call('DELETE', `/products/${p.id}`, 'adm');
+  assert.equal(r.s, 200, JSON.stringify(r.j));
+  assert.equal(r.j.sku, sku);
+  const left = await one(`SELECT (SELECT COUNT(*) FROM products WHERE id = ?) p, (SELECT COUNT(*) FROM product_prices WHERE product_id = ?) pr,
+    (SELECT COUNT(*) FROM product_providers WHERE product_id = ?) pv, (SELECT COUNT(*) FROM volume_discounts WHERE product_id = ?) vd,
+    (SELECT COUNT(*) FROM pos_stock WHERE product_id = ?) ps, (SELECT COUNT(*) FROM product_images WHERE product_id = ?) im`, Array(6).fill(p.id));
+  assert.deepEqual(Object.values(left).map(Number), [0, 0, 0, 0, 0, 0], 'sin registros huérfanos');
+  assert.ok(await one('SELECT id FROM providers WHERE id = ?', [prov.id]), 'el proveedor se conserva');
+  assert.equal((await one('SELECT product_id FROM storage_locations WHERE id = ?', [slot.id])).product_id, null, 'ubicación liberada, no borrada');
+  assert.equal(await exists(img.j.url), false, 'archivos de imagen borrados');
+  // audit: user, date, IP, product, SKU and relevant data
+  const a = await one("SELECT user_id, ip, created_at, valor_anterior, detalle FROM audit_log WHERE entidad = 'product' AND entidad_id = ? AND accion = 'ELIMINACION_DEFINITIVA'", [p.id]);
+  assert.ok(a, 'evento de auditoría');
+  assert.equal(a.user_id, (await call('GET', '/auth/me', 'adm')).j.id);
+  assert.ok(a.ip && a.created_at);
+  assert.equal(a.detalle.sku, sku);
+  assert.equal(a.valor_anterior.nombre, 'Producto a eliminar');
+  assert.equal(Number(a.valor_anterior.costo_base), 120);
+  assert.equal(a.valor_anterior.precios.length, 1);
+  assert.equal(a.valor_anterior.proveedores.length, 1);
+  assert.equal(a.valor_anterior.imagenes, 1);
+  assert.equal(a.valor_anterior.ubicaciones_liberadas.length, 1);
+  assert.ok(Number((await one("SELECT COUNT(*) n FROM audit_log WHERE entidad = 'product' AND entidad_id = ? AND accion = 'CREACION'", [p.id])).n) === 1, 'la auditoría previa se conserva');
+  assert.equal((await call('DELETE', `/products/${p.id}`, 'adm')).s, 404, 'ya no existe');
+  assert.equal((await call('GET', `/products/search?q=${sku}`, 'adm')).j.total, 0, 'fuera del listado');
+});
+
+test('Eliminar producto con historial: bloqueado con motivo; se puede desactivar', async () => {
+  const [[h]] = await db.query(`SELECT p.id, p.activo FROM products p WHERE p.complex_id = 1
+     AND EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id) AND EXISTS (SELECT 1 FROM sale_items s WHERE s.product_id = p.id) LIMIT 1`);
+  assert.ok(h, 'hay un producto con movimientos y ventas');
+  const counts = async () => one(`SELECT (SELECT COUNT(*) FROM stock_movements WHERE product_id = ?) m, (SELECT COUNT(*) FROM sale_items WHERE product_id = ?) s,
+    (SELECT COUNT(*) FROM product_prices WHERE product_id = ?) pr`, [h.id, h.id, h.id]);
+  const before = await counts();
+  const chk = (await call('GET', `/products/${h.id}/delete-check`, 'adm')).j;
+  assert.equal(chk.eliminable, false);
+  const keys = chk.referencias.map((x) => x.clave);
+  assert.ok(keys.includes('movimientos') && keys.includes('ventas'), keys.join(','));
+  const r = await call('DELETE', `/products/${h.id}`, 'adm');
+  assert.equal(r.s, 409);
+  assert.equal(r.j.error, 'No es posible eliminar este producto porque posee información histórica asociada.');
+  assert.equal(r.j.details.code, 'PRODUCT_HAS_HISTORY');
+  assert.ok(await one('SELECT id FROM products WHERE id = ?', [h.id]), 'no se eliminó');
+  assert.deepEqual(await counts(), before, 'historial y configuración intactos');
+  assert.equal(Number((await one("SELECT COUNT(*) n FROM audit_log WHERE entidad = 'product' AND entidad_id = ? AND accion = 'ELIMINACION_DEFINITIVA'", [h.id])).n), 0);
+  // alternative: deactivate (productos.gestionar), audited; then reactivate
+  assert.equal((await call('PATCH', `/products/${h.id}/estado`, 'adm', { activo: 'no' })).s, 400);
+  assert.equal((await call('PATCH', `/products/${h.id}/estado`, 'adm', { activo: false })).s, 200);
+  assert.equal((await one('SELECT activo FROM products WHERE id = ?', [h.id])).activo, 0);
+  assert.ok(await one("SELECT id FROM audit_log WHERE entidad = 'product' AND entidad_id = ? AND accion = 'DESACTIVACION'", [h.id]));
+  assert.equal((await call('PATCH', `/products/${h.id}/estado`, 'adm', { activo: true })).s, 200);
+});
+
+// ------------------------------------------------------------ Alta de producto: proveedor, categoría, stock y ubicación iniciales
+
+const qaLoc = async (pasillo, modulo, extra = {}) => {
+  assert.equal((await call('POST', '/locations', 'adm', { pasillo, modulo, nivel: 1, posicion: 1, ...extra })).s, 201);
+  return (await call('GET', '/locations', 'adm')).j.find((l) => l.codigo === `${pasillo}-${String(modulo).padStart(2, '0')}-01-01`);
+};
+
+test('Alta rápida: proveedor (existente / nuevo sin CUIT pendiente) y categoría (existente / nueva)', async () => {
+  // Caso 1: existing provider is listed (search source of the selector)
+  const provs = (await call('GET', '/providers?activos=1', 'adm')).j;
+  assert.ok(provs.length > 0 && provs.every((p) => p.estado === 'ACTIVO'));
+  // Caso 2: quick creation with contact data and no CUIT → pending; the regular creation still requires the CUIT
+  assert.equal((await call('POST', '/providers', 'adm', { razon_social: 'Sin CUIT manual' })).s, 400);
+  assert.equal((await call('POST', '/providers', 'adm', { razon_social: 'Mal mail', email: 'no-es-mail', pendiente_datos: true })).s, 400);
+  const np = await call('POST', '/providers', 'adm', { razon_social: 'Distribuidora Rápida', contacto: 'Ana', telefono: '11 5555-0000', email: 'ventas@rapida.com', direccion: 'Calle 1', observaciones: 'Entrega martes', pendiente_datos: true });
+  assert.equal(np.s, 201, JSON.stringify(np.j));
+  const p = (await call('GET', '/providers?activos=1', 'adm')).j.find((x) => x.id === np.j.id);
+  assert.deepEqual([p.cuit, p.pendiente_datos, p.email, p.direccion, p.observaciones], [null, 1, 'ventas@rapida.com', 'Calle 1', 'Entrega martes']);
+  // Casos 3-4: categories for the product form (productos.gestionar), quick creation, duplicate → 409
+  const before = (await call('GET', '/categories', 'adm')).j;
+  assert.ok(Array.isArray(before));
+  const nc = await call('POST', '/categories', 'adm', { nombre: 'Gaseosas QA' });
+  assert.equal(nc.s, 201);
+  assert.ok((await call('GET', '/categories', 'adm')).j.some((c) => c.id === nc.j.id));
+  assert.equal((await call('POST', '/categories', 'adm', { nombre: 'gaseosas qa' })).s, 409, 'mismo nombre (slug)');
+  assert.equal((await call('GET', '/categories', 'pv1')).s, 403);
+  assert.equal((await call('POST', '/categories', 'pv1', { nombre: 'No' })).s, 403);
+});
+
+test('Alta de producto con proveedor, categoría, stock inicial y ubicación (casos 5-8)', async () => {
+  const [[prov]] = await db.query("SELECT id FROM providers WHERE complex_id = 1 AND estado = 'ACTIVO' AND deleted_at IS NULL LIMIT 1");
+  const cat = (await call('POST', '/categories', 'adm', { nombre: `Bebidas QA ${Date.now() % 1e5}` })).j;
+  const loc = await qaLoc('QA', 1); // caso 6: location created from the form (same endpoint as Racks)
+  assert.ok(loc, 'ubicación creada y listada');
+  const sku = `ALTA${Date.now() % 1e6}`;
+  // caso 7: product with initial stock
+  const r = await call('POST', '/products', 'adm', { sku, nombre_producto: 'Coca Cola 2.25L', costo_base: 1500, precio_venta: 2500,
+    category_id: cat.id, provider_id: prov.id, stock_inicial: 120, location_id: loc.id });
+  assert.equal(r.s, 201, JSON.stringify(r.j));
+  assert.deepEqual(r.j.stock_inicial, { batch_id: r.j.stock_inicial.batch_id, location_id: loc.id, ubicacion: loc.codigo, cantidad: 120 });
+  const id = r.j.id;
+  assert.equal((await one('SELECT category_id FROM products WHERE id = ?', [id])).category_id, cat.id);
+  assert.ok(await one('SELECT 1 FROM product_providers WHERE product_id = ? AND provider_id = ?', [id, prov.id]), 'proveedor asociado');
+  const b = await one("SELECT id, numero_lote, stock_fisico, reception_id FROM inventory_batches WHERE product_id = ?", [id]);
+  assert.deepEqual([b.numero_lote, b.stock_fisico, b.reception_id], ['STOCK-INICIAL', 120, null]);
+  assert.equal((await one('SELECT cantidad FROM batch_locations WHERE batch_id = ? AND location_id = ?', [b.id, loc.id])).cantidad, 120, 'stock en la ubicación');
+  const m = await one('SELECT tipo, cantidad, location_id, batch_id, user_id, observacion FROM stock_movements WHERE product_id = ?', [id]);
+  assert.deepEqual([m.tipo, m.cantidad, m.location_id, m.batch_id, m.observacion], ['AJUSTE', 120, loc.id, b.id, 'Alta inicial de producto']);
+  assert.equal(m.user_id, (await call('GET', '/auth/me', 'adm')).j.id);
+  const au = await one("SELECT valor_nuevo FROM audit_log WHERE entidad = 'product' AND entidad_id = ? AND accion = 'STOCK_INICIAL'", [id]);
+  assert.equal(au.valor_nuevo.cantidad, 120);
+  assert.equal(au.valor_nuevo.ubicacion, loc.codigo);
+  const item = (await call('GET', `/products/search?q=${sku}`, 'adm')).j.items[0];
+  assert.equal(Number(item.stock_total), 120, 'el listado de Productos ve el stock');
+  assert.ok((await call('GET', `/locations/${loc.id}`, 'adm')).s === 200);
+  // book invariant for this product: Σ movements = stock in locations
+  const inv = await one(`SELECT (SELECT SUM(cantidad) FROM stock_movements WHERE product_id = ? AND point_of_sale_id IS NULL) mov,
+    (SELECT SUM(bl.cantidad) FROM batch_locations bl JOIN inventory_batches ib ON ib.id = bl.batch_id WHERE ib.product_id = ?) stock`, [id, id]);
+  assert.equal(Number(inv.mov), Number(inv.stock));
+  // caso 8: without initial stock → normal creation, no batch nor movement
+  const r2 = await call('POST', '/products', 'adm', { sku: `${sku}B`, nombre_producto: 'Sin stock inicial', costo_base: 10, stock_inicial: 0 });
+  assert.equal(r2.s, 201); assert.equal(r2.j.stock_inicial, null);
+  assert.equal(Number((await one('SELECT COUNT(*) n FROM inventory_batches WHERE product_id = ?', [r2.j.id])).n), 0);
+  assert.equal(Number((await one('SELECT COUNT(*) n FROM stock_movements WHERE product_id = ?', [r2.j.id])).n), 0);
+});
+
+test('Alta de producto: validaciones de stock/ubicación/proveedor y todo o nada (transacción)', async () => {
+  const loc = await qaLoc('QB', 1, { capacidad: 10 });
+  const blocked = await qaLoc('QB', 2);
+  assert.equal((await call('PUT', `/locations/${blocked.id}`, 'adm', { estado_operativo: 'BLOQUEADA' })).s, 200);
+  const base = (sku, extra) => call('POST', '/products', 'adm', { sku, nombre_producto: 'Validación', costo_base: 1, ...extra });
+  const t = Date.now() % 1e6;
+  const cases = [
+    [{ stock_inicial: -1, location_id: loc.id }, 400, 'negativo'],
+    [{ stock_inicial: 1.5, location_id: loc.id }, 400, 'decimal (el stock es en unidades enteras)'],
+    [{ stock_inicial: 'abc', location_id: loc.id }, 400, 'caracteres inválidos'],
+    [{ stock_inicial: 2_000_000, location_id: loc.id }, 400, 'fuera de rango'],
+    [{ stock_inicial: 5 }, 400, 'sin ubicación'],
+    [{ stock_inicial: 5, location_id: 999999 }, 404, 'ubicación inexistente'],
+    [{ stock_inicial: 5, location_id: blocked.id }, 422, 'ubicación bloqueada'],
+    [{ stock_inicial: 11, location_id: loc.id }, 422, 'excede la capacidad'],
+    [{ provider_id: 999999 }, 404, 'proveedor inexistente'],
+    [{ category_id: 999999 }, 404, 'categoría inexistente'],
+  ];
+  for (const [i, [extra, status, why]] of cases.entries()) {
+    const sku = `VAL${t}-${i}`;
+    const r = await base(sku, extra);
+    assert.equal(r.s, status, `${why}: ${JSON.stringify(r.j)}`);
+    assert.equal(await one('SELECT id FROM products WHERE sku = ? AND complex_id = 1', [sku]), undefined, `${why}: el producto no queda creado a medias`);
+  }
+  // inactive provider → 422
+  const pr = (await call('POST', '/providers', 'adm', { razon_social: 'Inactivo QA', pendiente_datos: true })).j;
+  assert.equal((await call('PATCH', `/providers/${pr.id}/status`, 'adm', { estado: 'INACTIVO' })).s, 200);
+  assert.equal((await base(`VAL${t}-inact`, { provider_id: pr.id })).s, 422);
+  // the location used by another complex is not visible
+  assert.equal((await call('POST', '/products', 'gp', { sku: `VAL${t}-gp`, nombre_producto: 'x', costo_base: 1, stock_inicial: 1, location_id: loc.id })).s, 404);
+});
+
+test('Alta de producto: el stock inicial exige inventario.gestionar (caso 9)', async () => {
+  const role = (await call('POST', '/roles', 'adm', { nombre: `Solo productos ${Date.now() % 1e6}`, ambito: 'DEPOSITO', permisos: ['productos.gestionar'] })).j;
+  const email = `soloprod${Date.now()}@demo.com`;
+  const u = await call('POST', '/users', 'adm', { nombre: 'Solo Productos', email, password: 'Demo1234!', rol: 'OPERARIO', role_id: role.id });
+  assert.equal(u.s, 201, JSON.stringify(u.j));
+  tk.soloProd = (await call('POST', '/auth/login', null, { email, password: 'Demo1234!' })).j.token;
+  const perms = (await call('GET', '/auth/me', 'soloProd')).j.permisos;
+  assert.ok(perms.includes('productos.gestionar') && !perms.includes('inventario.gestionar'));
+  const loc = await qaLoc('QC', 1);
+  const sku = `PERM${Date.now() % 1e6}`;
+  const r = await call('POST', '/products', 'soloProd', { sku, nombre_producto: 'Sin permiso de stock', costo_base: 1, stock_inicial: 3, location_id: loc.id });
+  assert.equal(r.s, 403);
+  assert.equal(await one('SELECT id FROM products WHERE sku = ?', [sku]), undefined);
+  assert.equal((await call('POST', '/products', 'soloProd', { sku, nombre_producto: 'Sin stock: permitido', costo_base: 1 })).s, 201, 'sin stock inicial sí puede crear');
+  assert.equal((await call('POST', '/categories', 'soloProd', { nombre: `Cat soloProd ${Date.now() % 1e5}` })).s, 201, 'categorías: con productos.gestionar');
+  assert.equal((await call('POST', '/providers', 'soloProd', { razon_social: 'No', pendiente_datos: true })).s, 403, 'proveedores: no');
+  assert.equal((await call('POST', '/locations', 'soloProd', { pasillo: 'QD', modulo: 1, nivel: 1, posicion: 1 })).s, 403, 'ubicaciones: no');
+});
+
 test('Producto: costo, IVA, utilidad y precio de venta sin recálculo automático', async () => {
   const prods = (await call('GET', '/products', 'adm')).j;
   const p = prods.find((x) => x.precio_venta);
