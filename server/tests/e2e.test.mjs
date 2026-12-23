@@ -8,10 +8,12 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import mysql from 'mysql2/promise';
 import 'dotenv/config';
+import { startMpFake } from './mpFake.mjs';
 
 const PORT = process.env.TEST_PORT || 4100;
 const B = `http://127.0.0.1:${PORT}/api`;
 let server;
+let mpFake;
 let db;
 const tk = {};
 
@@ -26,7 +28,10 @@ async function call(method, path, who, body, headers = {}) {
 const one = async (sql, p) => (await db.query(sql, p))[0][0];
 
 before(async () => {
-  server = spawn(process.execPath, ['src/index.js'], { env: { ...process.env, PORT, PUBLIC_ORDER_LIMIT: '1000', PUBLIC_PDF_LIMIT: '1000', LOGIN_RATE_LIMIT: '1000' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  mpFake = await startMpFake(); // fake Mercado Pago API: no real account, no real payments
+  server = spawn(process.execPath, ['src/index.js'], { env: { ...process.env, PORT, PUBLIC_ORDER_LIMIT: '1000', PUBLIC_PDF_LIMIT: '1000', LOGIN_RATE_LIMIT: '1000',
+    SUBSCRIPTIONS_JOB: '0', MP_API_BASE: mpFake.url, MP_AUTH_BASE: mpFake.url, MP_CLIENT_ID: 'TEST-CLIENT', MP_CLIENT_SECRET: 'test-secret',
+    MP_REDIRECT_URI: `http://127.0.0.1:${PORT}/api/public/mercadopago/oauth/callback`, MP_WEBHOOK_SECRET: 'whsec-test', PUBLIC_BASE_URL: 'https://nodologistico.test' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 40; i++) {
     try { if ((await fetch(`${B}/health`)).ok) break; } catch { /* aún iniciando */ }
     await new Promise((r) => setTimeout(r, 250));
@@ -40,7 +45,7 @@ before(async () => {
     tk[k] = r.j.token;
   }
 });
-after(async () => { server?.kill(); await db?.end(); });
+after(async () => { server?.kill(); mpFake?.close(); await db?.end(); });
 
 // ------------------------------------------------------------ regresión (funcionalidad previa)
 
@@ -3085,4 +3090,228 @@ test('Comprobantes A4: PDF de venta y de cobranza, alcance por PV, link firmado 
   assert.equal((await pdf(`/public/receipts/${expired}`)).s, 410, 'enlace vencido');
   const acc = (await call('GET', `/customers/${customer.id}/account`, 'pv1')).j;
   assert.ok(acc.movimientos.some((m) => m.payment_id === pay.j.payment_id), 'la cuenta corriente enlaza el recibo');
+});
+
+// ------------------------------------------------------------ Suscripciones de complejos + Mercado Pago (migración 028)
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const monthsAgo = (n) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - n); return ymd(d); };
+/** New complex with its administrator; returns { id, email, login() }. */
+async function qaComplex(tag) {
+  const email = `adm.${tag.toLowerCase()}${Date.now() % 1e6}@demo.com`;
+  const c = await call('POST', '/admin/complexes', 'sa', { nombre: `Suscripción ${tag} ${Date.now() % 1e6}`, ubicacion: 'QA', admin: { nombre: `Admin ${tag}`, email, password: 'Demo1234!Qa' } });
+  assert.equal(c.s, 201, JSON.stringify(c.j));
+  return { id: c.j.id, email, login: (pwd = 'Demo1234!Qa') => call('POST', '/auth/login', null, { email, password: pwd }) };
+}
+const subOf = async (complexId) => one('SELECT * FROM subscriptions WHERE complex_id = ?', [complexId]);
+/** Webhook signed like Mercado Pago (x-signature ts/v1 over id;request-id;ts with the app secret). */
+async function notify(paymentId, requestId, { secret = 'whsec-test' } = {}) {
+  const { createHmac } = await import('node:crypto');
+  const ts = String(Date.now());
+  const v1 = createHmac('sha256', secret).update(`id:${paymentId};request-id:${requestId};ts:${ts};`).digest('hex');
+  const r = await fetch(`${B}/public/mercadopago/webhook?data.id=${paymentId}&type=payment`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-signature': `ts=${ts},v1=${v1}`, 'x-request-id': requestId },
+    body: JSON.stringify({ type: 'payment', action: 'payment.updated', data: { id: String(paymentId) } }) });
+  return { s: r.status, j: await r.json().catch(() => null) };
+}
+
+test('Suscripciones: login al día, vencida, credenciales incorrectas, sesión abierta bloqueada, pago manual y reactivación', async () => {
+  const c = await qaComplex('A');
+  // without a subscription the complex works exactly as before
+  const first = await c.login();
+  assert.equal(first.s, 200);
+  tk.subA = first.j.token;
+  assert.equal((await call('GET', '/auth/me', 'subA')).s, 200);
+  // subscription started 2 months ago, due day 1, no grace → unpaid past months → VENCIDA
+  const cr = await call('POST', `/admin/complexes/${c.id}/subscription`, 'sa', { importe_mensual: 15000, fecha_inicio: monthsAgo(2), dia_vencimiento: 1, dias_gracia: 0, plan: 'Mensual' });
+  assert.equal(cr.s, 201, JSON.stringify(cr.j));
+  assert.equal((await call('POST', `/admin/complexes/${c.id}/subscription`, 'sa', { importe_mensual: 1, fecha_inicio: monthsAgo(1) })).s, 409, 'una por complejo');
+  const s = await subOf(c.id);
+  assert.equal(s.estado, 'VENCIDA');
+  const periods = (await db.query('SELECT * FROM subscription_periods WHERE subscription_id = ? ORDER BY periodo', [s.id]))[0];
+  assert.equal(periods.length, 3, 'un período por mes, sin duplicar');
+  // the session opened before is cut at once (checked on every request)
+  const me = await call('GET', '/auth/me', 'subA');
+  assert.equal(me.s, 403); assert.equal(me.j.details.code, 'COMPLEX_BLOCKED'); assert.equal(me.j.details.motivo, 'DEUDA');
+  // wrong password: same 401 as always, no information about the complex or its debt
+  const bad = await c.login('Incorrecta123!');
+  assert.equal(bad.s, 401); assert.equal(bad.j.details, undefined);
+  // right password: 403 with the modal data; no contact configured → null (never invented); no MP linked → no pay token
+  let l = await c.login();
+  assert.equal(l.s, 403); assert.equal(l.j.details.code, 'COMPLEX_BLOCKED'); assert.equal(l.j.details.motivo, 'DEUDA');
+  assert.equal(l.j.details.contacto, null); assert.equal(l.j.details.pago_token, undefined);
+  assert.equal((await call('PUT', '/admin/platform-settings', 'sa', { contacto_nombre: 'Soporte NodoLogístico', contacto_email: 'soporte@nodologistico.test', contacto_whatsapp: '+54 9 11 5555 0000' })).s, 200);
+  l = await c.login();
+  assert.equal(l.j.details.contacto.email, 'soporte@nodologistico.test');
+  // a re-run of the automatic control does not duplicate debt
+  assert.equal((await call('POST', '/admin/subscriptions/run-check', 'sa')).s, 200);
+  assert.equal(Number((await one('SELECT COUNT(*) n FROM subscription_periods WHERE subscription_id = ?', [s.id])).n), 3);
+  // manual payments: never more than the balance, never a period already paid
+  assert.equal((await call('POST', `/admin/subscriptions/${s.id}/payments`, 'sa', { importe: 20000, medio: 'TRANSFERENCIA' })).s, 409, 'supera el saldo');
+  assert.equal((await call('POST', `/admin/subscriptions/${s.id}/payments`, 'sa', { importe: 100, medio: 'CHEQUE' })).s, 400);
+  for (const p of periods) {
+    const r = await call('POST', `/admin/subscriptions/${s.id}/payments`, 'sa', { importe: 15000, medio: 'TRANSFERENCIA', referencia: `TRF-${p.periodo}`, period_id: p.id });
+    assert.equal(r.s, 201, JSON.stringify(r.j));
+  }
+  assert.equal((await call('POST', `/admin/subscriptions/${s.id}/payments`, 'sa', { importe: 15000, medio: 'EFECTIVO', period_id: periods[0].id })).s, 409, 'período ya pagado');
+  assert.equal((await subOf(c.id)).estado, 'ACTIVA', 'reactivación automática al quedar al día');
+  assert.equal((await c.login()).s, 200, 'vuelve a ingresar');
+  // audit: creation, state changes and manual payments, with user and IP
+  const acciones = (await db.query("SELECT accion, user_id, estado_anterior, estado_nuevo FROM audit_log WHERE entidad = 'subscription' AND entidad_id = ? ORDER BY id", [s.id]))[0];
+  assert.ok(acciones.some((a) => a.accion === 'CAMBIO_ESTADO' && a.estado_nuevo === 'VENCIDA'));
+  assert.ok(acciones.some((a) => a.accion === 'CAMBIO_ESTADO' && a.estado_anterior === 'VENCIDA' && a.estado_nuevo === 'ACTIVA'));
+  assert.equal(acciones.filter((a) => a.accion === 'PAGO_MANUAL').length, 3);
+  // detail: debt 0, history
+  const d = (await call('GET', `/admin/subscriptions/${s.id}`, 'sa')).j;
+  assert.equal(d.deuda, 0); assert.equal(d.payments.length, 3); assert.ok(d.historial.length >= 5);
+});
+
+test('Suscripciones: complejo inactivo y suspensión administrativa no se reactivan por un pago; permisos entre complejos', async () => {
+  const c = await qaComplex('B');
+  assert.equal((await call('POST', `/admin/complexes/${c.id}/subscription`, 'sa', { importe_mensual: 1000, fecha_inicio: ymd(new Date()), dia_vencimiento: 28 })).s, 201);
+  const s = await subOf(c.id);
+  assert.ok(['ACTIVA', 'PENDIENTE_PAGO'].includes(s.estado), s.estado);
+  assert.equal((await c.login()).s, 200, 'pendiente dentro del plazo: puede ingresar');
+  // administrative deactivation (reason required, audited)
+  assert.equal((await call('PATCH', `/admin/complexes/${c.id}/activo`, 'sa', { activo: false })).s, 400);
+  assert.equal((await call('PATCH', `/admin/complexes/${c.id}/activo`, 'sa', { activo: false, motivo: 'Baja solicitada' })).s, 200);
+  let l = await c.login();
+  assert.equal(l.s, 403); assert.equal(l.j.details.motivo, 'INACTIVO', 'inactivo, sin atribuirle una deuda');
+  const p = await one("SELECT id, importe FROM subscription_periods WHERE subscription_id = ? AND estado = 'PENDIENTE' LIMIT 1", [s.id]);
+  if (p) assert.equal((await call('POST', `/admin/subscriptions/${s.id}/payments`, 'sa', { importe: Number(p.importe), medio: 'EFECTIVO', period_id: p.id })).s, 201);
+  assert.equal((await one('SELECT activo FROM complexes WHERE id = ?', [c.id])).activo, 0, 'el pago no reactiva una baja administrativa');
+  assert.equal((await c.login()).j.details.motivo, 'INACTIVO');
+  assert.equal((await call('PATCH', `/admin/complexes/${c.id}/activo`, 'sa', { activo: true })).s, 200);
+  assert.equal((await c.login()).s, 200);
+  assert.ok(await one("SELECT id FROM audit_log WHERE entidad = 'complex' AND entidad_id = ? AND accion = 'DESACTIVACION' AND user_id IS NOT NULL", [c.id]));
+  // suspension: blocks even when paid; only an explicit reactivation lifts it
+  assert.equal((await call('PATCH', `/admin/subscriptions/${s.id}/estado`, 'sa', { accion: 'SUSPENDER' })).s, 400, 'motivo obligatorio');
+  assert.equal((await call('PATCH', `/admin/subscriptions/${s.id}/estado`, 'sa', { accion: 'SUSPENDER', motivo: 'Incumplimiento' })).s, 200);
+  l = await c.login();
+  assert.equal(l.s, 403); assert.equal(l.j.details.motivo, 'SUSPENDIDA');
+  assert.equal((await call('POST', '/admin/subscriptions/run-check', 'sa')).s, 200);
+  assert.equal((await subOf(c.id)).estado, 'SUSPENDIDA', 'el control automático no levanta una suspensión');
+  assert.equal((await call('PATCH', `/admin/subscriptions/${s.id}/estado`, 'sa', { accion: 'REACTIVAR', motivo: 'Regularizado' })).s, 200);
+  assert.equal((await c.login()).s, 200);
+  // permissions: only the platform owner manages subscriptions; a complex admin sees only its own
+  tk.subB = (await c.login()).j.token;
+  for (const who of ['adm', 'subB', 'op', 'pv1']) assert.equal((await call('GET', '/admin/subscriptions', who)).s, 403, who);
+  assert.equal((await call('GET', `/admin/subscriptions/${s.id}`, 'adm')).s, 403);
+  assert.equal((await call('POST', '/admin/mercadopago/connect', 'adm')).s, 403);
+  const mine = (await call('GET', '/subscription', 'subB')).j;
+  assert.equal(Number(mine.suscripcion.importe_mensual), 1000);
+  assert.equal((await call('GET', '/subscription', 'adm')).j.suscripcion, null, 'Norte no tiene suscripción: no ve la de otro');
+  assert.equal((await call('GET', '/subscription', 'op')).s, 403);
+  const list = (await call('GET', '/admin/subscriptions?filtro=suspendidos', 'sa')).j;
+  assert.ok(list.kpis.total >= 2 && 'pendiente_cobro' in list.kpis);
+});
+
+test('Mercado Pago: OAuth (state, callback, tokens cifrados), renovación, revocación y desvinculación', async () => {
+  const st0 = (await call('GET', '/admin/mercadopago', 'sa')).j;
+  assert.equal(st0.configurado, true); assert.equal(st0.cuenta, null);
+  const start = (await call('POST', '/admin/mercadopago/connect', 'sa')).j.url;
+  const u = new URL(start);
+  assert.equal(u.pathname, '/authorization');
+  assert.equal(u.searchParams.get('response_type'), 'code'); assert.equal(u.searchParams.get('client_id'), 'TEST-CLIENT');
+  const state = u.searchParams.get('state');
+  assert.match(state, /^[0-9a-f]{64}$/);
+  const cb = (q) => fetch(`${B}/public/mercadopago/oauth/callback?${new URLSearchParams(q)}`, { redirect: 'manual' });
+  // forged state (CSRF) and wrong code are rejected
+  let r = await cb({ state: 'f'.repeat(64), code: 'good-code' });
+  assert.equal(r.status, 302); assert.match(r.headers.get('location'), /mp=error/);
+  r = await cb({ state, code: 'good-code' });
+  assert.match(r.headers.get('location'), /\/super\/suscripciones\?mp=ok$/);
+  r = await cb({ state, code: 'good-code' });
+  assert.match(r.headers.get('location'), /mp=error/, 'state de un solo uso');
+  // tokens stored encrypted, never returned
+  const acc = await one('SELECT * FROM mp_accounts WHERE id = 1');
+  assert.equal(acc.mp_user_id, '999001');
+  assert.ok(!acc.access_token_enc.includes('fake-access') && acc.access_token_enc.startsWith('v1:'), 'cifrado');
+  const st = (await call('GET', '/admin/mercadopago', 'sa')).j;
+  assert.equal(st.cuenta.estado, 'CONECTADA'); assert.equal(st.cuenta.renovable, true);
+  assert.ok(!JSON.stringify(st).includes('fake-access') && !JSON.stringify(st).includes('fake-refresh'), 'sin tokens en la respuesta');
+  assert.ok(await one("SELECT id FROM audit_log WHERE entidad = 'mercadopago' AND accion = 'VINCULACION'"));
+  // refresh: single-use refresh token replaced
+  assert.equal((await call('POST', '/admin/mercadopago/refresh', 'sa')).s, 200);
+  assert.equal(mpFake.state.tokens.at(-1).refresh_token, 'TG-fake-refresh-1');
+  assert.equal(mpFake.state.refreshCount, 1);
+  // revoked authorization → REVOCADA (no payments can be created until linked again)
+  mpFake.state.revoked = true;
+  assert.equal((await call('POST', '/admin/mercadopago/refresh', 'sa')).s, 502);
+  assert.equal((await one('SELECT estado FROM mp_accounts WHERE id = 1')).estado, 'REVOCADA');
+  // unlink, then link again for the payment tests
+  assert.equal((await call('DELETE', '/admin/mercadopago', 'sa')).s, 200);
+  assert.equal(await one('SELECT id FROM mp_accounts'), undefined);
+  mpFake.state.revoked = false;
+  const again = new URL((await call('POST', '/admin/mercadopago/connect', 'sa')).j.url).searchParams.get('state');
+  assert.match((await cb({ state: again, code: 'good-code' })).headers.get('location'), /mp=ok/);
+});
+
+test('Mercado Pago: cobro desde el login bloqueado, webhook verificado, pendiente, rechazado, duplicado, aprobado, devolución', async () => {
+  const c = await qaComplex('C');
+  assert.equal((await call('POST', `/admin/complexes/${c.id}/subscription`, 'sa', { importe_mensual: 8000, fecha_inicio: monthsAgo(1), dia_vencimiento: 1 })).s, 201);
+  const s = await subOf(c.id);
+  assert.equal(s.estado, 'VENCIDA');
+  let l = await c.login();
+  assert.ok(l.j.details.pago_token, 'administrador del complejo + MP vinculado → puede regularizar');
+  assert.equal((await call('POST', '/public/subscription/pay', null, { pago_token: 'x.y' })).s, 401);
+  const link = await call('POST', '/public/subscription/pay', null, { pago_token: l.j.details.pago_token });
+  assert.equal(link.s, 201, JSON.stringify(link.j));
+  assert.match(link.j.init_point, /^https:\/\/www\.mercadopago\.com\.ar\//);
+  const pref = mpFake.state.preferences.at(-1).body;
+  assert.equal(pref.items[0].unit_price, 8000); assert.equal(pref.items[0].currency_id, 'ARS');
+  assert.equal(pref.notification_url, 'https://nodologistico.test/api/public/mercadopago/webhook');
+  assert.match(pref.external_reference, /^NL-S\d+-P\d+-[0-9a-f]{12}$/);
+  const ref = pref.external_reference;
+  const pay = (id, status, extra = {}) => mpFake.state.payments.set(String(id), { id: Number(id), status, status_detail: 'x', external_reference: ref, transaction_amount: 8000, currency_id: 'ARS', collector_id: 999001, date_created: new Date().toISOString(), ...extra });
+  const count = async () => Number((await one('SELECT COUNT(*) n FROM subscription_payments WHERE subscription_id = ?', [s.id])).n);
+  // forged signature → 401, nothing recorded
+  pay(7001, 'approved');
+  assert.equal((await notify(7001, 'req-forged', { secret: 'otra-clave' })).s, 401);
+  assert.equal(await count(), 0);
+  // pending: recorded as PENDIENTE, still blocked
+  pay(7002, 'in_process');
+  assert.equal((await notify(7002, 'req-1')).s, 200);
+  assert.equal((await one('SELECT estado FROM subscription_payments WHERE mp_payment_id = ?', ['7002'])).estado, 'PENDIENTE');
+  assert.equal((await subOf(c.id)).estado, 'VENCIDA', 'un pago pendiente no habilita');
+  // rejected
+  pay(7003, 'rejected');
+  assert.equal((await notify(7003, 'req-2')).s, 200);
+  assert.equal((await one('SELECT estado FROM subscription_payments WHERE mp_payment_id = ?', ['7003'])).estado, 'RECHAZADO');
+  // the pending one gets approved: same row updated (no duplicate); the same notification twice is ignored
+  pay(7002, 'approved', { date_approved: new Date().toISOString() });
+  assert.equal((await notify(7002, 'req-3')).s, 200);
+  assert.equal((await notify(7002, 'req-3')).j.duplicado, true);
+  assert.equal((await notify(7002, 'req-4')).s, 200, 'otra notificación del mismo pago');
+  assert.equal(Number((await one('SELECT COUNT(*) n FROM subscription_payments WHERE mp_payment_id = ?', ['7002'])).n), 1, 'idempotente');
+  assert.equal((await one('SELECT estado FROM subscription_payments WHERE mp_payment_id = ?', ['7002'])).estado, 'APROBADO');
+  // pay every remaining period the same way until the complex is enabled again
+  for (let i = 0; i < 3 && (await subOf(c.id)).estado === 'VENCIDA'; i++) {
+    l = await c.login();
+    const lk = await call('POST', '/public/subscription/pay', null, { pago_token: l.j.details.pago_token });
+    const r2 = mpFake.state.preferences.at(-1).body.external_reference;
+    mpFake.state.payments.set(String(7100 + i), { id: 7100 + i, status: 'approved', external_reference: r2, transaction_amount: lk.j.importe, currency_id: 'ARS', collector_id: 999001, date_approved: new Date().toISOString() });
+    assert.equal((await notify(7100 + i, `req-p${i}`)).s, 200);
+  }
+  assert.ok(['ACTIVA', 'PENDIENTE_PAGO'].includes((await subOf(c.id)).estado), 'reactivación automática');
+  assert.equal((await c.login()).s, 200, 'login habilitado');
+  // a manual payment cannot duplicate a period already paid by Mercado Pago
+  const paid = await one("SELECT id FROM subscription_periods WHERE subscription_id = ? AND estado = 'PAGADO' LIMIT 1", [s.id]);
+  assert.equal((await call('POST', `/admin/subscriptions/${s.id}/payments`, 'sa', { importe: 8000, medio: 'TRANSFERENCIA', period_id: paid.id })).s, 409);
+  // refund / chargeback: the payment stops counting and the complex is blocked again
+  pay(7002, 'refunded');
+  assert.equal((await notify(7002, 'req-refund')).s, 200);
+  assert.equal((await one('SELECT estado FROM subscription_payments WHERE mp_payment_id = ?', ['7002'])).estado, 'DEVUELTO');
+  assert.equal((await subOf(c.id)).estado, 'VENCIDA');
+  assert.equal((await c.login()).s, 403);
+  // a payment that is not ours (unknown external_reference) is logged, not applied
+  mpFake.state.payments.set('7999', { id: 7999, status: 'approved', external_reference: 'OTRA-COSA', transaction_amount: 1, currency_id: 'ARS' });
+  assert.equal((await notify(7999, 'req-x')).s, 200);
+  assert.equal((await one("SELECT resultado FROM mp_webhook_events WHERE resource_id = '7999'")).resultado, 'SIN_ORDEN');
+  assert.equal(await one("SELECT id FROM subscription_payments WHERE mp_payment_id = '7999'"), undefined);
+  // the Mercado Pago token never reaches a log file
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const logs = readdirSync('logs').filter((f) => f.startsWith('app-')).map((f) => readFileSync(`logs/${f}`, 'utf8')).join('');
+  assert.ok(!logs.includes('fake-access') && !logs.includes('fake-refresh'));
 });

@@ -4,6 +4,7 @@ import { ah } from '../utils/http.js';
 import { authenticate, authorize, resolveTenant, ROLES } from '../middleware/auth.js';
 import * as auth from '../controllers/auth.controller.js';
 import * as complexes from '../controllers/complexes.controller.js';
+import * as subs from '../controllers/subscriptions.controller.js';
 import * as users from '../controllers/users.controller.js';
 import * as providers from '../controllers/providers.controller.js';
 import * as products from '../controllers/products.controller.js';
@@ -48,6 +49,12 @@ r.get('/public/catalog/:slug/revista.pdf', pdfLimiter, ah(catalogPublic.magazine
 r.post('/public/catalog/:slug/requests', publicOrderLimiter, ah(catalogPublic.createRequest));
 // Payment receipt shared by WhatsApp: signed + expiring link (services/receipts.js), rate limited like the magazine PDF
 r.get('/public/receipts/:token', pdfLimiter, ah(receipts.publicPdf));
+// Subscriptions (migration 028): Mercado Pago OAuth callback (state = CSRF), payment notifications (always re-read from
+// the API) and the payment link of a complex blocked for debt (short single-purpose token, not a session)
+const mpLimiter = rateLimit({ windowMs: 60 * 1000, limit: Number(process.env.MP_WEBHOOK_LIMIT) || 120, standardHeaders: true, legacyHeaders: false });
+r.get('/public/mercadopago/oauth/callback', mpLimiter, ah(subs.mpCallback));
+r.post('/public/mercadopago/webhook', mpLimiter, ah(subs.webhook));
+r.post('/public/subscription/pay', rateLimit({ windowMs: 15 * 60 * 1000, limit: 20 }), ah(subs.publicPay));
 
 r.use(authenticate, attachPermissions);
 r.get('/auth/me', ah(auth.me));
@@ -61,6 +68,22 @@ r.put('/admin/complexes/:id', authorize(SA), ah(complexes.update));
 r.delete('/admin/complexes/:id', authorize(SA), ah(complexes.deactivate));
 r.get('/admin/complexes/:id/admins', authorize(SA), ah(complexes.listAdmins));
 r.post('/admin/complexes/:id/admins', authorize(SA), ah(complexes.addAdmin));
+// ---- Administración de suscripciones (only the platform owner) ----
+r.get('/admin/subscriptions', authorize(SA), ah(subs.list));
+r.post('/admin/subscriptions/run-check', authorize(SA), ah(subs.runCheck));
+r.get('/admin/subscriptions/:id', authorize(SA), ah(subs.detail));
+r.put('/admin/subscriptions/:id', authorize(SA), ah(subs.update));
+r.patch('/admin/subscriptions/:id/estado', authorize(SA), ah(subs.setState));
+r.post('/admin/subscriptions/:id/payments', authorize(SA), ah(subs.manualPayment));
+r.post('/admin/subscriptions/:id/payment-link', authorize(SA), ah(subs.adminPaymentLink));
+r.post('/admin/complexes/:id/subscription', authorize(SA), ah(subs.create));
+r.patch('/admin/complexes/:id/activo', authorize(SA), ah(subs.setComplexActive));
+r.get('/admin/mercadopago', authorize(SA), ah(subs.mpStatus));
+r.post('/admin/mercadopago/connect', authorize(SA), ah(subs.mpConnect));
+r.post('/admin/mercadopago/refresh', authorize(SA), ah(subs.mpRefresh));
+r.delete('/admin/mercadopago', authorize(SA), ah(subs.mpUnlink));
+r.get('/admin/platform-settings', authorize(SA), ah(subs.getSettings));
+r.put('/admin/platform-settings', authorize(SA), ah(subs.putSettings));
 
 // ---- Rutas con tenant resuelto ----
 const t = Router();
@@ -70,6 +93,9 @@ t.use(resolveTenant);
 const staff = authorize(SA, AC, OP);
 
 t.get('/dashboard', staff, ah(dashboard.complexKpis));
+// Own subscription of the complex (its administrator only: never another complex's)
+t.get('/subscription', authorize(AC), ah(subs.mine));
+t.post('/subscription/pay', authorize(AC), ah(subs.payMine));
 
 // Lookup of users (customers for a new order, authors in the returns history) + the Usuarios screen
 t.get('/clients/lookup', staff, requirePerm('pedidos.ver', 'usuarios.gestionar'), ah(users.clientLookup));

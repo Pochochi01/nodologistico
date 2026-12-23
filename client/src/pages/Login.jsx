@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Logo from '../components/Logo';
 import { Spinner } from '../components/ui';
+import SubscriptionBlockedModal from '../components/SubscriptionBlockedModal';
 import { useAuth, homeFor } from '../context/AuthContext';
 
 const DEMO = [
@@ -20,6 +21,8 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState(params.get('expired') ? 'Tu sesión expiró. Ingresá nuevamente.' : '');
   const [busy, setBusy] = useState(false);
+  // Complex blocked (debt, suspension, inactive): from this login, or from a session cut while it was open (?bloqueo=)
+  const [blocked, setBlocked] = useState(() => (params.get('bloqueo') ? { motivo: params.get('bloqueo') } : null));
 
   const submit = async (e) => {
     e.preventDefault();
@@ -29,7 +32,7 @@ export default function Login() {
       const u = await login(email, password);
       nav(homeFor(u), { replace: true });
     } catch (err) {
-      setError(err.message);
+      if (err.details?.code === 'COMPLEX_BLOCKED') { setBlocked(err.details); setError(err.message); } else setError(err.message);
     } finally {
       setBusy(false);
     }
@@ -76,6 +79,7 @@ export default function Login() {
           )}
         </div>
       </div>
+      {blocked && <SubscriptionBlockedModal info={blocked} onClose={() => setBlocked(null)} />}
     </div>
   );
 }

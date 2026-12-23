@@ -5,6 +5,8 @@ import AppLayout from './components/AppLayout';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Complexes from './pages/superadmin/Complexes';
+import Subscriptions from './pages/superadmin/Subscriptions';
+import MySubscription from './pages/admin/MySubscription';
 import Dashboard from './pages/complex/Dashboard';
 import Orders from './pages/complex/Orders';
 import Stock from './pages/complex/Stock';
@@ -63,6 +65,7 @@ const ADMIN = ['SUPER_ADMIN', 'ADMIN_COMPLEJO'];
 const ADMIN_PAGES = [
   // [path, page, module key]
   ['pedidos', <Orders />, 'pedidos'], ['stock', <Stock />, 'stock'], ['recepcion', <Reception />, 'recepcion'],
+  ['mi-suscripcion', <MySubscription />, 'mi-suscripcion'],
   ['productos', <Products />, 'productos'], ['precios', <Pricing />, 'precios'], ['proveedores', <Providers />, 'proveedores'],
   ['usuarios', <Users />, 'usuarios'], ['transferencias', <Transfers />, 'transferencias'], ['reposicion', <Replenishment />, 'reposicion'],
   ['puntos-venta', <PointsOfSale />, 'puntos-venta'], ['puntos-venta/:id', <PosStock />, 'puntos-venta'],
@@ -88,6 +91,7 @@ export default function App() {
 
       <Route element={<Guard roles={['SUPER_ADMIN', 'ADMIN_COMPLEJO', 'OPERARIO', 'CLIENTE', 'PUNTO_VENTA']}><AppLayout /></Guard>}>
         <Route path="/super" element={<Guard roles={['SUPER_ADMIN']} module="complejos"><Complexes /></Guard>} />
+        <Route path="/super/suscripciones" element={<Guard roles={['SUPER_ADMIN']} module="suscripciones"><Subscriptions /></Guard>} />
 
         <Route path="/app" element={<Guard roles={ADMIN} module="panel" needsComplex><Dashboard /></Guard>} />
         {ADMIN_PAGES.map(([p, el, mod]) => (

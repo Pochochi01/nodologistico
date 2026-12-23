@@ -56,6 +56,14 @@ api.interceptors.response.use(
     const normalized = Object.assign(new Error(message), { status, details: error.response?.data?.details });
     // 403: the permissions may have changed (revoked) → let AuthContext revalidate the session
     if (status === 403) notifyPerm(error.response?.headers?.['x-perm-version'] || null, 'forbidden');
+    // The complex was blocked (debt, suspension, deactivation) while this session was open: the server refuses every
+    // request from now on → back to the login, which shows the explanatory modal
+    if (status === 403 && normalized.details?.code === 'COMPLEX_BLOCKED' && !error.config?.url?.includes('/auth/login')) {
+      session.setToken(null);
+      session.setComplex(null);
+      if (!location.pathname.startsWith('/login')) location.assign(`/login?bloqueo=${encodeURIComponent(normalized.details.motivo || '')}`);
+      return Promise.reject(normalized);
+    }
     if (status === 401 && !error.config?.url?.includes('/auth/login')) {
       session.setToken(null);
       session.setComplex(null);

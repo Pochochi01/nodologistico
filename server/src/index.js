@@ -7,6 +7,7 @@ import routes from './routes/index.js';
 import { errorHandler } from './utils/http.js';
 import { pool } from './config/db.js';
 import { UPLOAD_ROOT } from './services/media.js';
+import { startSubscriptionJob, stopSubscriptionJob } from './services/subscriptions.js';
 
 const isProd = process.env.NODE_ENV === 'production';
 if (!process.env.JWT_SECRET) {
@@ -63,12 +64,14 @@ const host = process.env.HOST || '127.0.0.1';
 const server = app.listen(port, host, () => {
   console.log(`API escuchando en http://${host}:${port}/api`);
   process.send?.('ready'); // PM2 wait_ready: marks the process as available once it really listens
+  startSubscriptionJob(); // hourly subscription due-date control (GET_LOCK: one instance at a time)
 });
 // Graceful shutdown (PM2 reload/stop, systemd): stops accepting connections, closes SSE and the DB pool
 let closing = false;
 const shutdown = (signal) => {
   if (closing) return;
   closing = true;
+  stopSubscriptionJob();
   console.log(`${signal}: cerrando API…`);
   server.close(() => pool.end().finally(() => process.exit(0)));
   server.closeAllConnections?.(); // the SSE are long-lived connections: without this, close() would wait for them

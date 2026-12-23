@@ -18,6 +18,9 @@ import crypto from 'node:crypto';
  */
 export const MODULES = [
   { key: 'complejos', label: 'Complejos', icon: 'building', perms: null, to: { SUPER_ADMIN: '/super' }, end: true },
+  // Subscriptions of the complexes + Mercado Pago (migration 028): platform owner only; each complex admin sees its own
+  { key: 'suscripciones', label: 'Suscripciones', icon: 'tag', perms: null, to: { SUPER_ADMIN: '/super/suscripciones' } },
+  { key: 'mi-suscripcion', label: 'Mi suscripción', icon: 'tag', perms: null, scopeOnly: true, to: { ADMIN_COMPLEJO: '/app/mi-suscripcion' } },
   // ---- home pages (always visible: they are the landing route of each scope)
   { key: 'panel', label: 'Panel', icon: 'grid', perms: null, to: { ADMIN_COMPLEJO: '/app', PUNTO_VENTA: '/pv' }, end: true },
   { key: 'picking', label: 'Picking', icon: 'scan', perms: null, to: { OPERARIO: '/picking' }, end: true },
@@ -65,7 +68,7 @@ export const MODULES = [
  */
 for (const m of MODULES) {
   const a = m.to.ADMIN_COMPLEJO;
-  if (a && !m.to.OPERARIO && m.key !== 'panel' && a.startsWith('/app/')) m.to.OPERARIO = a.replace('/app/', '/picking/');
+  if (a && !m.to.OPERARIO && m.key !== 'panel' && !m.scopeOnly && a.startsWith('/app/')) m.to.OPERARIO = a.replace('/app/', '/picking/');
 }
 
 /**
@@ -139,6 +142,7 @@ export function modulesFor({ rol }, perms) {
   for (const m of MODULES) {
     const s = scope.find((x) => m.to[x]);
     if (!s) continue;
+    if (rol === 'SUPER_ADMIN' && m.scopeOnly) continue; // e.g. "Mi suscripción": only for the complex's own administrator
     if (!(m.perms === null || has(perms, m.perms))) continue;
     out.push({ key: m.key, label: m.label, icon: m.icon, to: m.to[s], end: Boolean(m.end), feature: m.feature || null, complejo: rol === 'SUPER_ADMIN' && s === 'ADMIN_COMPLEJO' });
   }
