@@ -113,7 +113,8 @@ export function ErrorBox({ error }) {
  *  - `full`: en móvil ocupa toda la altura visible (formularios de carga continua).
  */
 const MODAL_STACK = [];
-export function Modal({ open, onClose, title, subtitle, children, footer, wide = false, full = false }) {
+/** `panelStyle` (optional): extra inline style for the dialog panel, e.g. a background image (subscription notice). */
+export function Modal({ open, onClose, title, subtitle, children, footer, wide = false, full = false, panelStyle }) {
   useEffect(() => {
     if (!open) return undefined;
     // Stacked modals (e.g. quick "create provider" over "new product"): Escape closes only the top one, and the page
@@ -134,7 +135,7 @@ export function Modal({ open, onClose, title, subtitle, children, footer, wide =
     <div className="fixed inset-x-0 top-0 z-50 flex h-vv items-end justify-center sm:items-center sm:p-6" style={{ transform: 'translateY(var(--vvt))' }}
       role="dialog" aria-modal="true" aria-label={title}>
       <div className="absolute inset-0 bg-ink-950/70 backdrop-blur-sm animate-[fade-in_200ms_ease-out_both]" onClick={onClose} />
-      <div className={`relative flex w-full flex-col overflow-hidden border border-white/10 bg-ink-900 shadow-2xl animate-scale-in sm:max-h-[92dvh] sm:rounded-3xl ${full ? 'h-full rounded-none sm:h-auto' : 'max-h-[calc(var(--vvh)-12px)] rounded-t-3xl'} ${wide ? 'sm:max-w-4xl' : 'sm:max-w-lg'}`}>
+      <div className={`relative flex w-full flex-col overflow-hidden border border-white/10 bg-ink-900 shadow-2xl animate-scale-in sm:max-h-[92dvh] sm:rounded-3xl ${full ? 'h-full rounded-none sm:h-auto' : 'max-h-[calc(var(--vvh)-12px)] rounded-t-3xl'} ${wide ? 'sm:max-w-4xl' : 'sm:max-w-lg'}`} style={panelStyle}>
         <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-3 pt-4 sm:px-6 sm:pb-4 sm:pt-6" style={full ? { paddingTop: 'max(1rem, env(safe-area-inset-top))' } : undefined}>
           <div className="min-w-0">
             <h2 className="truncate text-base font-semibold text-white sm:text-lg">{title}</h2>
